@@ -34,14 +34,17 @@ async function login(req, res) {
             .input("usuario", sql.NVarChar(50), usuario.trim())
             .query(`
                 SELECT
-                    IdUsuario,
-                    Nombre,
-                    Usuario,
-                    PasswordHash,
-                    Rol,
-                    Activo
-                FROM Usuarios
-                WHERE Usuario = @usuario
+                    u.IdUsuario,
+                    u.Nombre,
+                    u.Usuario,
+                    u.PasswordHash,
+                    u.Rol,
+                    u.Activo,
+                    u.IdSucursal,
+                    s.Nombre AS SucursalNombre
+                FROM Usuarios u
+                LEFT JOIN Sucursales s ON u.IdSucursal = s.IdSucursal
+                WHERE u.Usuario = @usuario
             `);
 
         if (resultado.recordset.length === 0) {
@@ -72,10 +75,13 @@ async function login(req, res) {
             });
         }
 
+        const esGlobal = ["Duena", "Encargada", "Administrador"].includes(usuarioBD.Rol);
+
         const token = jwt.sign(
             {
                 id: usuarioBD.IdUsuario,
-                rol: usuarioBD.Rol
+                rol: usuarioBD.Rol,
+                idSucursal: usuarioBD.IdSucursal ? Number(usuarioBD.IdSucursal) : null
             },
             process.env.JWT_SECRET,
             { expiresIn: "2h" }
@@ -83,7 +89,8 @@ async function login(req, res) {
 
         neurona.emitir("auth:login_exitoso", {
             idUsuario: usuarioBD.IdUsuario,
-            rol: usuarioBD.Rol
+            rol: usuarioBD.Rol,
+            idSucursal: usuarioBD.IdSucursal || null
         }, { origen: "auth.controller", idUsuario: usuarioBD.IdUsuario });
 
         return res.json({
@@ -92,7 +99,10 @@ async function login(req, res) {
             usuario: {
                 id: usuarioBD.IdUsuario,
                 nombre: usuarioBD.Nombre,
-                rol: usuarioBD.Rol
+                rol: usuarioBD.Rol,
+                idSucursal: usuarioBD.IdSucursal ? Number(usuarioBD.IdSucursal) : null,
+                sucursalNombre: usuarioBD.SucursalNombre || null,
+                esGlobal
             }
         });
     } catch (error) {

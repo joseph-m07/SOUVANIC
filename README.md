@@ -77,11 +77,31 @@ npm run seed
 
 ---
 
-## 7. Gestión de Usuarios y Roles
+## 7. Gestión de Sucursales, Usuarios y Roles (Multisucursal)
 
-- **Administrador**: Acceso total (productos, variantes, lotes, compras, anulación de facturas, devoluciones parciales, reportes financieros, configuración de negocio, usuarios, respaldos y visor de eventos Neurona).
-- **Vendedor / Cajero**: Apertura/cierre de caja, facturación POS, delivery, gastos operativos, cobranza/abonos, consulta de clientes e inventario (sin acceso a compras, reportes de utilidad, anulación/devolución ni configuración).
-- Los usuarios se crean, activan o desactivan desde **Configuración → Usuarios**.
+### Sucursales Oficiales (Administrables en BD)
+1. **Bellarte**
+2. **Anche**
+3. **Acuarela** (*Estelí*)
+4. **Shoppin place**
+
+Pueden agregarse nuevas sucursales desde **Configuración → Sucursales** sin modificar el código fuente.
+
+### Roles y Permisos
+- **Dueña (`Duena`)**: Acceso total a las 4 sucursales, selector de tienda, vista consolidada, ventas, compras, recepciones, distribución, traslados, reportes generales/por sucursal, usuarios, sucursales y respaldos.
+- **Encargada (`Encargada`)**: Administración general equivalente sobre las 4 sucursales (ventas, compras, recepción y distribución de mercancía, traslados, inventarios, cajas, gastos y reportes).
+- **Administrador de Tienda (`AdministradorTienda`)**: Bloqueado a su sucursal asignada (`IdSucursal`). Administra inventario, ventas, caja, gastos, recepciones directas, traslados y reportes **únicamente** de su tienda.
+- **Cajero / Vendedor (`Vendedor`)**: Bloqueado a su sucursal asignada. Emite facturas POS, opera caja, cobranza, gastos y delivery de su tienda.
+
+### Crear Usuarios y Asignar Sucursal
+1. Ingresá como **Dueña** (o **Administrador** legado) → **Configuración → Usuarios → Nuevo usuario**.
+2. Seleccioná el **Rol** (`Duena`, `Encargada`, `AdministradorTienda` o `Vendedor`).
+3. Para `AdministradorTienda` y `Vendedor`, elegí obligatoriamente la **Sucursal asignada**.
+
+### Migración Segura de Datos Históricos
+- El sistema crea de forma idempotente las tablas `Sucursales`, `InventarioSucursal`, `InventarioVarianteSucursal`, `RecepcionesMercancia`, `DetalleRecepcion`, `DistribucionRecepcion`, `Traslados` y `DetalleTraslado`.
+- Los registros históricos anteriores a multisucursal conservan `IdSucursal = NULL` (*Pendiente de asignación*) y nunca se mezclan en los reportes individuales de las tiendas.
+- Para asignarlos cuando la Dueña lo decida, usar `POST /sucursales/historicos/asignar` (previo respaldo).
 
 ---
 

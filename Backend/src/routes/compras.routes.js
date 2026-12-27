@@ -10,8 +10,8 @@ const {
 
 const router = express.Router();
 
-router.get("/", verificarToken, listarCompras);
-router.get("/:id", verificarToken, obtenerDetalleCompra);
-router.post("/", verificarToken, verificarRol("Administrador"), crearCompra);
+router.get("/", verificarToken, verificarRol("Duena", "Encargada", "AdministradorTienda", "Administrador"), listarCompras);
+router.get("/:id", verificarToken, verificarRol("Duena", "Encargada", "AdministradorTienda", "Administrador"), obtenerDetalleCompra);
+router.post("/", verificarToken, verificarRol("Duena", "Encargada", "AdministradorTienda", "Administrador"), crearCompra);
 
 module.exports = router;

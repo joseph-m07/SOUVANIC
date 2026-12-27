@@ -9,7 +9,7 @@
         } else {
             try {
                 const u = JSON.parse(sessionStorage.getItem("usuario") || "{}");
-                if (u.rol !== "Administrador") {
+                if (!["Duena", "Encargada", "AdministradorTienda", "Administrador"].includes(u.rol)) {
                     window.location.replace("dashboard.html");
                 }
             } catch (_) {

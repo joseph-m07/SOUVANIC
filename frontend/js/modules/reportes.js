@@ -69,6 +69,54 @@ async function cargarReporte() {
                 tbodyRepartidores.appendChild(tr);
             });
         }
+
+        let secComp = document.getElementById("secComparacionSucursales");
+        if (Array.isArray(data.comparacionSucursales) && data.comparacionSucursales.length > 0) {
+            if (!secComp) {
+                secComp = document.createElement("section");
+                secComp.id = "secComparacionSucursales";
+                secComp.className = "products-table";
+                secComp.style.marginTop = "24px";
+                secComp.innerHTML = `
+                    <div class="module-header-info" style="padding:16px 20px 8px;">
+                        <h2 style="margin:0;font-size:17px;">Comparación por Sucursal</h2>
+                    </div>
+                    <div class="tabla-contenedor-responsiva">
+                        <table class="tabla-moderna">
+                            <thead>
+                                <tr>
+                                    <th>Sucursal</th>
+                                    <th style="text-align:right;">Facturas</th>
+                                    <th style="text-align:right;">Ventas Netas</th>
+                                    <th style="text-align:right;">Costo</th>
+                                    <th style="text-align:right;">Gastos</th>
+                                    <th style="text-align:right;">Utilidad Neta</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbodyComparacionSucursales"></tbody>
+                        </table>
+                    </div>
+                `;
+                document.querySelector(".main-content")?.appendChild(secComp);
+            }
+            const tbComp = secComp.querySelector("#tbodyComparacionSucursales");
+            tbComp.innerHTML = "";
+            data.comparacionSucursales.forEach(s => {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td><strong>${String(s.nombre).replace(/</g, "&lt;")}</strong></td>
+                    <td style="text-align:right;">${s.totalFacturas}</td>
+                    <td style="text-align:right;">${formatoMoneda(s.ventasNetas)}</td>
+                    <td style="text-align:right;">${formatoMoneda(s.costoVentas)}</td>
+                    <td style="text-align:right;">${formatoMoneda(s.gastosOperativos)}</td>
+                    <td style="text-align:right;" class="celda-dinero"><strong>${formatoMoneda(s.utilidadNeta)}</strong></td>
+                `;
+                tbComp.appendChild(tr);
+            });
+            secComp.hidden = false;
+        } else if (secComp) {
+            secComp.hidden = true;
+        }
     } catch (e) {
         SouvanicUI.notificar(e.message, "warning");
     }

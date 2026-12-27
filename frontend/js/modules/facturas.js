@@ -1947,6 +1947,14 @@ async function registrarFactura(imprimirDespues = false) {
 
     if (registrandoFactura) return;
 
+    if (typeof obtenerSucursalActiva === "function") {
+        const suc = obtenerSucursalActiva();
+        if (!suc.id || suc.id === "todas") {
+            SouvanicUI.notificar("Seleccioná una sucursal específica en la barra superior antes de emitir una factura.", "warning", { titulo: "Sucursal requerida" });
+            return;
+        }
+    }
+
     if (!facturaCliente.value) {
         SouvanicUI.notificar(
             "Seleccioná un cliente para generar la factura.",

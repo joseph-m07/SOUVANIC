@@ -2,6 +2,7 @@
 
 const { sql, config, isSqlite } = require("../config/database");
 const { responderErrorInterno } = require("../utils/http-error");
+const { resolverSucursalPeticion, esRolGlobal } = require("../utils/sucursal.util");
 const { neurona } = require("../core/neurona");
 
 function redondear(valor) {
@@ -10,10 +11,19 @@ function redondear(valor) {
 
 async function listarCuentasPorCobrar(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: false });
         const pool = await sql.connect(config);
-        const resFacturas = await pool.request().query(`
+        const reqSql = pool.request();
+        let filtroSuc = "";
+        if (idSucursal) {
+            reqSql.input("idSuc", sql.Int, idSucursal);
+            filtroSuc = "AND f.IdSucursal = @idSuc";
+        }
+        const resFacturas = await reqSql.query(`
             SELECT
                 f.IdFactura,
+                f.IdSucursal,
+                COALESCE(s.Nombre, 'Sin asignar (Histórico)') AS SucursalNombre,
                 f.IdCliente,
                 c.Nombre AS ClienteNombre,
                 c.Telefono AS ClienteTelefono,
@@ -23,9 +33,10 @@ async function listarCuentasPorCobrar(req, res) {
                 COALESCE(SUM(CASE WHEN p.Estado <> 'Anulado' THEN p.Monto ELSE 0 END), 0) AS Pagado
             FROM dbo.Facturas f
             INNER JOIN dbo.Clientes c ON f.IdCliente = c.IdCliente
+            LEFT JOIN dbo.Sucursales s ON f.IdSucursal = s.IdSucursal
             LEFT JOIN dbo.Pagos p ON f.IdFactura = p.IdFactura
-            WHERE f.Estado <> 'Anulada'
-            GROUP BY f.IdFactura, f.IdCliente, c.Nombre, c.Telefono, f.Fecha, f.Total, f.Estado
+            WHERE f.Estado <> 'Anulada' ${filtroSuc}
+            GROUP BY f.IdFactura, f.IdSucursal, s.Nombre, f.IdCliente, c.Nombre, c.Telefono, f.Fecha, f.Total, f.Estado
             ORDER BY f.IdFactura DESC
         `);
 
@@ -46,25 +57,33 @@ async function listarCuentasPorCobrar(req, res) {
 
 async function listarAbonos(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: false });
         const pool = await sql.connect(config);
         const idFactura = req.query?.idFactura ? Number(req.query.idFactura) : null;
         const request = pool.request();
-        let filtro = "";
+        const conds = [];
         if (idFactura && Number.isInteger(idFactura)) {
             request.input("idFactura", sql.Int, idFactura);
-            filtro = "WHERE a.IdFactura = @idFactura";
+            conds.push("a.IdFactura = @idFactura");
         }
+        if (idSucursal) {
+            request.input("idSuc", sql.Int, idSucursal);
+            conds.push("a.IdSucursal = @idSuc");
+        }
+        const filtro = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
 
         const resAbonos = await request.query(`
-            SELECT a.*, c.Nombre AS ClienteNombre
+            SELECT a.*, c.Nombre AS ClienteNombre, COALESCE(s.Nombre, 'Sin asignar') AS SucursalNombre
             FROM dbo.Abonos a
             LEFT JOIN dbo.Clientes c ON a.IdCliente = c.IdCliente
+            LEFT JOIN dbo.Sucursales s ON a.IdSucursal = s.IdSucursal
             ${filtro}
             ORDER BY a.IdAbono DESC
         `);
 
         res.json(resAbonos.recordset || []);
     } catch (error) {
+        if (error && error.status) return res.status(error.status).json({ mensaje: error.message });
         return responderErrorInterno(res, "No se pudieron obtener los abonos", error);
     }
 }
@@ -89,12 +108,12 @@ async function registrarAbono(req, res) {
         const resFac = await new sql.Request(transaccion)
             .input("idFactura", sql.Int, idFactura)
             .query(`
-                SELECT f.IdFactura, f.IdCliente, f.Total, f.Estado,
+                SELECT f.IdFactura, f.IdSucursal, f.IdCliente, f.Total, f.Estado,
                        COALESCE(SUM(CASE WHEN p.Estado <> 'Anulado' THEN p.Monto ELSE 0 END), 0) AS Pagado
                 FROM dbo.Facturas f
                 LEFT JOIN dbo.Pagos p ON f.IdFactura = p.IdFactura
                 WHERE f.IdFactura = @idFactura
-                GROUP BY f.IdFactura, f.IdCliente, f.Total, f.Estado
+                GROUP BY f.IdFactura, f.IdSucursal, f.IdCliente, f.Total, f.Estado
             `);
 
         if (resFac.recordset.length === 0) {
@@ -103,6 +122,11 @@ async function registrarAbono(req, res) {
         }
 
         const fac = resFac.recordset[0];
+        const idSucFactura = fac.IdSucursal ? Number(fac.IdSucursal) : null;
+        if (!esRolGlobal(req.usuario.rol) && idSucFactura !== Number(req.usuario.idSucursal)) {
+            await transaccion.rollback();
+            return res.status(403).json({ mensaje: "No tenés permisos para registrar abonos de otra sucursal." });
+        }
         if (fac.Estado === "Anulada") {
             await transaccion.rollback();
             return res.status(400).json({ mensaje: "No se pueden registrar abonos a una factura anulada." });
@@ -122,18 +146,19 @@ async function registrarAbono(req, res) {
 
         const qAbono = isSqlite
             ? `
-                INSERT INTO Abonos (IdFactura, IdCliente, Monto, Metodo, Referencia, Observaciones, IdUsuario)
-                VALUES (@idFactura, @idCliente, @monto, @metodo, @ref, @obs, @idUsuario)
+                INSERT INTO Abonos (IdFactura, IdSucursal, IdCliente, Monto, Metodo, Referencia, Observaciones, IdUsuario)
+                VALUES (@idFactura, @idSuc, @idCliente, @monto, @metodo, @ref, @obs, @idUsuario)
                 RETURNING IdAbono, Fecha
             `
             : `
-                INSERT INTO dbo.Abonos (IdFactura, IdCliente, Monto, Metodo, Referencia, Observaciones, IdUsuario)
+                INSERT INTO dbo.Abonos (IdFactura, IdSucursal, IdCliente, Monto, Metodo, Referencia, Observaciones, IdUsuario)
                 OUTPUT INSERTED.IdAbono, INSERTED.Fecha
-                VALUES (@idFactura, @idCliente, @monto, @metodo, @ref, @obs, @idUsuario)
+                VALUES (@idFactura, @idSuc, @idCliente, @monto, @metodo, @ref, @obs, @idUsuario)
             `;
 
         const insAbono = await new sql.Request(transaccion)
             .input("idFactura", sql.Int, idFactura)
+            .input("idSuc", sql.Int, idSucFactura)
             .input("idCliente", sql.VarChar(29), fac.IdCliente)
             .input("monto", sql.Decimal(12, 2), monto)
             .input("metodo", sql.VarChar(20), metodo)
@@ -168,20 +193,25 @@ async function registrarAbono(req, res) {
                 .query("UPDATE dbo.Facturas SET Estado = 'Pagada' WHERE IdFactura = @idFactura");
         }
 
-        if (metodo === "Efectivo") {
-            const resTurno = await new sql.Request(transaccion).query(`
-                SELECT TOP 1 IdTurno FROM dbo.TurnosCaja WHERE Estado = 'Abierto' ORDER BY IdTurno DESC
-            `);
+        if (metodo === "Efectivo" && idSucFactura) {
+            const resTurno = await new sql.Request(transaccion)
+                .input("idSuc", sql.Int, idSucFactura)
+                .query(`
+                    SELECT TOP 1 IdTurno FROM dbo.TurnosCaja
+                    WHERE Estado = 'Abierto' AND IdSucursal = @idSuc
+                    ORDER BY IdTurno DESC
+                `);
             if (resTurno.recordset.length > 0) {
                 await new sql.Request(transaccion)
                     .input("idTurno", sql.Int, resTurno.recordset[0].IdTurno)
+                    .input("idSuc", sql.Int, idSucFactura)
                     .input("concepto", sql.NVarChar(150), `Abono #${idAbono} Factura #${idFactura}`)
                     .input("monto", sql.Decimal(12, 2), monto)
                     .input("idFactura", sql.Int, idFactura)
                     .input("idUsuario", sql.Int, req.usuario.id)
                     .query(`
-                        INSERT INTO dbo.MovimientosCaja (IdTurno, Tipo, Concepto, Monto, Metodo, IdFactura, IdUsuario)
-                        VALUES (@idTurno, 'Venta', @concepto, @monto, 'Efectivo', @idFactura, @idUsuario)
+                        INSERT INTO dbo.MovimientosCaja (IdTurno, IdSucursal, Tipo, Concepto, Monto, Metodo, IdFactura, IdUsuario)
+                        VALUES (@idTurno, @idSuc, 'Venta', @concepto, @monto, 'Efectivo', @idFactura, @idUsuario)
                     `);
             }
         }

@@ -14,8 +14,8 @@ const {
 const router = express.Router();
 
 router.get("/zonas", verificarToken, listarZonas);
-router.post("/zonas", verificarToken, verificarRol("Administrador"), crearZona);
-router.patch("/zonas/:id", verificarToken, verificarRol("Administrador"), actualizarZona);
+router.post("/zonas", verificarToken, verificarRol("Duena", "Encargada", "AdministradorTienda", "Administrador"), crearZona);
+router.patch("/zonas/:id", verificarToken, verificarRol("Duena", "Encargada", "AdministradorTienda", "Administrador"), actualizarZona);
 router.get("/envios", verificarToken, listarEnvios);
 router.post("/envios", verificarToken, crearEnvio);
 router.patch("/envios/:id/estado", verificarToken, actualizarEstadoEnvio);

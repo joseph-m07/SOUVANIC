@@ -6,6 +6,6 @@ const { obtenerEstadoResultados } = require("../controllers/reportes.controller"
 
 const router = express.Router();
 
-router.get("/estado-resultados", verificarToken, verificarRol("Administrador"), obtenerEstadoResultados);
+router.get("/estado-resultados", verificarToken, verificarRol("Duena", "Encargada", "AdministradorTienda", "Administrador"), obtenerEstadoResultados);
 
 module.exports = router;

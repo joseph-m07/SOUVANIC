@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <script>
+        const token = sessionStorage.getItem("token");
+        if (!token) {
+            window.location.replace("index.html");
+        } else {
+            try {
+                const u = JSON.parse(sessionStorage.getItem("usuario") || "{}");
+                if (!["Duena", "Encargada", "AdministradorTienda", "Administrador"].includes(u.rol)) {
+                    window.location.replace("dashboard.html");
+                }
+            } catch (_) {
+                window.location.replace("index.html");
+            }
+        }
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Traslados entre Sucursales | SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <img src="../assets/Logo.png" alt="Logotipo Nicaragua Souvenir">
+            <h2>SOUVANIC</h2>
+        </div>
+
+        <nav>
+            <a href="dashboard.html"><i class="bi bi-speedometer2"></i> Dashboard</a>
+            <a href="productos.html"><i class="bi bi-box-seam"></i> Productos</a>
+            <a href="clientes.html"><i class="bi bi-people"></i> Socios</a>
+            <a href="facturas.html"><i class="bi bi-file-earmark-plus"></i> Nueva Factura</a>
+            <a href="historial-facturas.html"><i class="bi bi-receipt"></i> Facturas</a>
+            <a href="inventario.html"><i class="bi bi-boxes"></i> Inventario</a>
+            <div class="sidebar-bottom"></div>
+        </nav>
+
+        <div class="decoracion-momotombo" aria-hidden="true">
+            <svg viewBox="0 0 250 120" xmlns="http://www.w3.org/2000/svg">
+                <path d="M 0 120 L 20 108 L 45 100 L 65 88 L 83 72 L 101 51 L 115 31 L 125 20 L 136 32 L 151 53 L 169 75 L 190 91 L 215 103 L 250 115 L 250 120 Z" fill="currentColor"/>
+            </svg>
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <div class="module-header">
+            <div class="module-header-info">
+                <h1>Traslados entre Sucursales</h1>
+                <p>Mové existencias entre tiendas con control de despacho, recepción y diferencias.</p>
+            </div>
+            <div class="module-header-acciones">
+                <button type="button" id="btnNuevoTraslado" class="btn-primario">
+                    <i class="bi bi-arrow-left-right" aria-hidden="true"></i> Nuevo traslado
+                </button>
+            </div>
+        </div>
+
+        <section class="products-table">
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-moderna tabla-socios-lista">
+                    <thead>
+                        <tr>
+                            <th>Traslado</th>
+                            <th>Origen</th>
+                            <th>Destino</th>
+                            <th>Fecha</th>
+                            <th>Estado</th>
+                            <th class="col-chevron"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyTraslados">
+                        <tr><td colspan="6" class="celda-estado">Cargando traslados...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+</div>
+
+<!-- MODAL NUEVO TRASLADO -->
+<div class="modal" id="modalNuevoTraslado">
+    <div class="modal-content" style="max-width:600px;" role="dialog" aria-modal="true">
+        <button type="button" class="close-modal" id="cerrarModalTraslado" aria-label="Cerrar">×</button>
+        <h2>Nuevo traslado entre sucursales</h2>
+        <form id="formNuevoTraslado">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div>
+                    <label for="trasOrigen">Sucursal origen</label>
+                    <select id="trasOrigen" required></select>
+                </div>
+                <div>
+                    <label for="trasDestino">Sucursal destino</label>
+                    <select id="trasDestino" required></select>
+                </div>
+                <div style="grid-column:1 / -1;">
+                    <label for="trasObs">Observaciones</label>
+                    <input type="text" id="trasObs" maxlength="255">
+                </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:2fr 1fr auto;gap:8px;align-items:end;margin:12px 0;">
+                <div>
+                    <label for="trasProducto">Producto</label>
+                    <select id="trasProducto"></select>
+                </div>
+                <div>
+                    <label for="trasCantidad">Cantidad</label>
+                    <input type="number" id="trasCantidad" step="0.001" min="0.001" value="1">
+                </div>
+                <button type="button" id="btnAgregarItemTras" class="btn-secundario">Agregar</button>
+            </div>
+
+            <div id="listaItemsTraslado" style="max-height:160px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin-bottom:12px;"></div>
+
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarModalTraslado">Cancelar</button>
+                <button type="submit" class="save-btn">Crear traslado</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL DETALLE TRASLADO -->
+<div class="modal" id="modalDetalleTraslado">
+    <div class="modal-content socio-opciones-modal" style="max-width:620px;" role="dialog" aria-modal="true">
+        <button type="button" class="close-modal" id="cerrarDetTraslado" aria-label="Cerrar">×</button>
+        <h2 id="detTrasTitulo">Traslado #</h2>
+        <p id="detTrasMeta" style="font-size:13px;color:var(--color-texto-secundario);margin-bottom:12px;"></p>
+        <div id="detTrasContenido"></div>
+        <div id="detTrasAcciones" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;"></div>
+    </div>
+</div>
+
+<script src="../js/core/neurona.js"></script>
+<script src="../js/core/auth.js"></script>
+<script src="../js/core/notificaciones.js"></script>
+<script src="../js/core/sidebar.js"></script>
+<script src="../js/modules/traslados.js"></script>
+
+</body>
+</html>

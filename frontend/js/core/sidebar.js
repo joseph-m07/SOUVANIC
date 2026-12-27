@@ -9,17 +9,21 @@ document.addEventListener("DOMContentLoaded", () => {
     const nav = document.querySelector(".sidebar nav");
     if (nav) {
         const esAdmin = typeof esAdministrador === "function" ? esAdministrador() : false;
+        const esGlobal = typeof esUsuarioGlobal === "function" ? esUsuarioGlobal() : false;
         const modulosExtra = [
             { href: "caja.html", icono: "bi-cash-coin", texto: "Caja", soloAdmin: false },
             { href: "delivery.html", icono: "bi-truck", texto: "Delivery", soloAdmin: false },
             { href: "compras.html", icono: "bi-bag-plus", texto: "Compras", soloAdmin: true },
+            { href: "recepciones.html", icono: "bi-box-arrow-in-down", texto: "Recepciones", soloAdmin: true },
+            { href: "traslados.html", icono: "bi-arrow-left-right", texto: "Traslados", soloAdmin: true },
             { href: "gastos.html", icono: "bi-wallet2", texto: "Gastos", soloAdmin: false },
             { href: "cobranza.html", icono: "bi-journal-check", texto: "Cobranza", soloAdmin: false },
             { href: "reportes.html", icono: "bi-graph-up-arrow", texto: "Reportes", soloAdmin: true },
-            { href: "configuracion.html", icono: "bi-gear", texto: "Configuración", soloAdmin: true }
+            { href: "configuracion.html", icono: "bi-gear", texto: "Configuración", soloGlobal: true }
         ];
         const ancla = nav.querySelector('a[href="inventario.html"]') || nav.querySelector(".sidebar-bottom");
         modulosExtra.forEach(mod => {
+            if (mod.soloGlobal && !esGlobal) return;
             if (mod.soloAdmin && !esAdmin) return;
             if (!nav.querySelector(`a[href="${mod.href}"]`)) {
                 const a = document.createElement("a");
@@ -396,7 +400,9 @@ function construirTopNavbar(usuario) {
     navbar.className = "top-navbar";
 
     navbar.innerHTML = `
-        <div class="top-navbar-izquierda"></div>
+        <div class="top-navbar-izquierda">
+            <div id="contenedorSucursalTop" style="display:flex;align-items:center;gap:8px;"></div>
+        </div>
 
         <div class="top-navbar-derecha">
             <button type="button" class="top-navbar-perfil" id="btnPerfilUsuario"
@@ -438,6 +444,54 @@ function construirTopNavbar(usuario) {
         el.textContent = rol;
         el.hidden = !rol;
     });
+
+    const contSuc = navbar.querySelector("#contenedorSucursalTop");
+    const esGlobal = typeof esUsuarioGlobal === "function" ? esUsuarioGlobal() : false;
+    if (contSuc && typeof fetchAutenticado === "function") {
+        if (esGlobal) {
+            const select = document.createElement("select");
+            select.id = "selectorSucursalTop";
+            select.setAttribute("aria-label", "Sucursal activa");
+            select.style.cssText = "padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:13px;font-weight:600;cursor:pointer;";
+            const optTodas = document.createElement("option");
+            optTodas.value = "todas";
+            optTodas.textContent = "🌐 Vista Consolidada (Todas)";
+            select.appendChild(optTodas);
+            contSuc.appendChild(select);
+
+            const activaActual = sessionStorage.getItem("souvanic_sucursal_activa") || "todas";
+            fetchAutenticado("/sucursales")
+                .then(r => (r.ok ? r.json() : []))
+                .then(sucursales => {
+                    (Array.isArray(sucursales) ? sucursales : []).forEach(s => {
+                        if (!s.Activa) return;
+                        const opt = document.createElement("option");
+                        opt.value = String(s.IdSucursal);
+                        opt.textContent = `🏪 ${s.Nombre}${s.Ubicacion ? ` (${s.Ubicacion})` : ""}`;
+                        select.appendChild(opt);
+                    });
+                    select.value = activaActual;
+                })
+                .catch(() => {});
+
+            select.addEventListener("change", () => {
+                const val = select.value;
+                const txt = select.options[select.selectedIndex]?.textContent?.replace(/^[^\w]+/, "").trim() || "";
+                sessionStorage.setItem("souvanic_sucursal_activa", val);
+                sessionStorage.setItem("souvanic_sucursal_nombre", txt);
+                if (window.SouvanicNeurona) {
+                    window.SouvanicNeurona.emitir("sucursal:cambiada", { idSucursal: val, nombre: txt });
+                }
+                window.location.reload();
+            });
+        } else {
+            const badge = document.createElement("span");
+            badge.id = "badgeSucursalFija";
+            badge.style.cssText = "display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;background:#e0f2fe;color:#0369a1;font-size:12.5px;font-weight:600;";
+            badge.innerHTML = `<i class="bi bi-shop" aria-hidden="true"></i> <span>${String(usuario.sucursalNombre || "Sin sucursal asignada").replace(/</g, "&lt;")}</span>`;
+            contSuc.appendChild(badge);
+        }
+    }
 
     return navbar;
 }

@@ -2,6 +2,7 @@
 
 const { sql, config, isSqlite } = require("../config/database");
 const { responderErrorInterno } = require("../utils/http-error");
+const { resolverSucursalPeticion } = require("../utils/sucursal.util");
 const { neurona } = require("../core/neurona");
 
 function redondear(valor) {
@@ -12,7 +13,7 @@ async function calcularResumenTurno(pool, idTurno, montoInicial) {
     const resMovs = await pool.request()
         .input("idTurno", sql.Int, idTurno)
         .query(`
-            SELECT IdMovimientoCaja, IdTurno, Tipo, Concepto, Monto, Metodo, IdFactura, IdUsuario, Fecha, Observaciones
+            SELECT IdMovimientoCaja, IdTurno, IdSucursal, Tipo, Concepto, Monto, Metodo, IdFactura, IdUsuario, Fecha, Observaciones
             FROM dbo.MovimientosCaja
             WHERE IdTurno = @idTurno
             ORDER BY Fecha DESC, IdMovimientoCaja DESC
@@ -47,19 +48,43 @@ async function calcularResumenTurno(pool, idTurno, montoInicial) {
 
 async function obtenerCajaActiva(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: false });
         const pool = await sql.connect(config);
-        const resTurno = await pool.request().query(`
-            SELECT TOP 1
-                IdTurno, IdUsuario, NombreUsuario, FechaApertura, MontoInicial,
-                FechaCierre, MontoEsperado, MontoContado, Diferencia, Estado,
-                ObservacionesApertura, ObservacionesCierre
-            FROM dbo.TurnosCaja
-            WHERE Estado = 'Abierto'
-            ORDER BY IdTurno DESC
-        `);
+
+        if (!idSucursal) {
+            // Vista consolidada (solo roles globales): lista cajas abiertas por sucursal sin mezclarlas
+            const resTurnos = await pool.request().query(`
+                SELECT t.IdTurno, t.IdSucursal, s.Nombre AS SucursalNombre,
+                       t.IdUsuario, t.NombreUsuario, t.FechaApertura, t.MontoInicial, t.Estado
+                FROM dbo.TurnosCaja t
+                LEFT JOIN dbo.Sucursales s ON t.IdSucursal = s.IdSucursal
+                WHERE t.Estado = 'Abierto'
+                ORDER BY t.IdTurno DESC
+            `);
+            return res.json({
+                abierta: resTurnos.recordset.length > 0,
+                consolidado: true,
+                turnosAbiertos: resTurnos.recordset || [],
+                turno: resTurnos.recordset[0] || null
+            });
+        }
+
+        const resTurno = await pool.request()
+            .input("idSuc", sql.Int, idSucursal)
+            .query(`
+                SELECT TOP 1
+                    t.IdTurno, t.IdSucursal, s.Nombre AS SucursalNombre,
+                    t.IdUsuario, t.NombreUsuario, t.FechaApertura, t.MontoInicial,
+                    t.FechaCierre, t.MontoEsperado, t.MontoContado, t.Diferencia, t.Estado,
+                    t.ObservacionesApertura, t.ObservacionesCierre
+                FROM dbo.TurnosCaja t
+                LEFT JOIN dbo.Sucursales s ON t.IdSucursal = s.IdSucursal
+                WHERE t.Estado = 'Abierto' AND t.IdSucursal = @idSuc
+                ORDER BY t.IdTurno DESC
+            `);
 
         if (resTurno.recordset.length === 0) {
-            return res.json({ abierta: false, turno: null });
+            return res.json({ abierta: false, turno: null, idSucursal });
         }
 
         const turno = resTurno.recordset[0];
@@ -67,36 +92,50 @@ async function obtenerCajaActiva(req, res) {
 
         res.json({
             abierta: true,
+            idSucursal,
             turno: {
                 ...turno,
                 ...resumen
             }
         });
     } catch (error) {
+        if (error && error.status) return res.status(error.status).json({ mensaje: error.message });
         return responderErrorInterno(res, "No se pudo consultar el estado de la caja", error);
     }
 }
 
 async function listarHistorialCaja(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: false });
         const pool = await sql.connect(config);
-        const resTurnos = await pool.request().query(`
+        const reqSql = pool.request();
+        let filtro = "";
+        if (idSucursal) {
+            reqSql.input("idSuc", sql.Int, idSucursal);
+            filtro = "WHERE t.IdSucursal = @idSuc";
+        }
+        const resTurnos = await reqSql.query(`
             SELECT TOP 50
-                IdTurno, IdUsuario, NombreUsuario, FechaApertura, MontoInicial,
-                FechaCierre, MontoEsperado, MontoContado, Diferencia, Estado,
-                ObservacionesApertura, ObservacionesCierre
-            FROM dbo.TurnosCaja
-            ORDER BY IdTurno DESC
+                t.IdTurno, t.IdSucursal, COALESCE(s.Nombre, 'Sin asignar (Histórico)') AS SucursalNombre,
+                t.IdUsuario, t.NombreUsuario, t.FechaApertura, t.MontoInicial,
+                t.FechaCierre, t.MontoEsperado, t.MontoContado, t.Diferencia, t.Estado,
+                t.ObservacionesApertura, t.ObservacionesCierre
+            FROM dbo.TurnosCaja t
+            LEFT JOIN dbo.Sucursales s ON t.IdSucursal = s.IdSucursal
+            ${filtro}
+            ORDER BY t.IdTurno DESC
         `);
 
         res.json(resTurnos.recordset || []);
     } catch (error) {
+        if (error && error.status) return res.status(error.status).json({ mensaje: error.message });
         return responderErrorInterno(res, "No se pudo obtener el historial de caja", error);
     }
 }
 
 async function abrirCaja(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: true });
         const montoInicial = Number(req.body?.montoInicial ?? 0);
         const observaciones = typeof req.body?.observaciones === "string"
             ? req.body.observaciones.trim().slice(0, 255)
@@ -109,35 +148,39 @@ async function abrirCaja(req, res) {
         }
 
         const pool = await sql.connect(config);
-        const existente = await pool.request().query(`
-            SELECT TOP 1 IdTurno FROM dbo.TurnosCaja WHERE Estado = 'Abierto'
-        `);
+        const existente = await pool.request()
+            .input("idSuc", sql.Int, idSucursal)
+            .query(`
+                SELECT TOP 1 IdTurno FROM dbo.TurnosCaja
+                WHERE Estado = 'Abierto' AND IdSucursal = @idSuc
+            `);
 
         if (existente.recordset.length > 0) {
             return res.status(409).json({
-                mensaje: "Ya existe un turno de caja abierto. Cerralo antes de abrir uno nuevo."
+                mensaje: "Ya existe un turno de caja abierto en esta sucursal. Cerralo antes de abrir uno nuevo."
             });
         }
 
         const queryInsert = isSqlite
             ? `
                 INSERT INTO TurnosCaja
-                    (IdUsuario, NombreUsuario, MontoInicial, Estado, ObservacionesApertura)
+                    (IdSucursal, IdUsuario, NombreUsuario, MontoInicial, Estado, ObservacionesApertura)
                 VALUES
-                    (@idUsuario, @nombreUsuario, @montoInicial, 'Abierto', @obs)
-                RETURNING IdTurno, IdUsuario, NombreUsuario, FechaApertura, MontoInicial, Estado, ObservacionesApertura
+                    (@idSuc, @idUsuario, @nombreUsuario, @montoInicial, 'Abierto', @obs)
+                RETURNING IdTurno, IdSucursal, IdUsuario, NombreUsuario, FechaApertura, MontoInicial, Estado, ObservacionesApertura
             `
             : `
                 INSERT INTO dbo.TurnosCaja
-                    (IdUsuario, NombreUsuario, MontoInicial, Estado, ObservacionesApertura)
-                OUTPUT INSERTED.IdTurno, INSERTED.IdUsuario, INSERTED.NombreUsuario,
+                    (IdSucursal, IdUsuario, NombreUsuario, MontoInicial, Estado, ObservacionesApertura)
+                OUTPUT INSERTED.IdTurno, INSERTED.IdSucursal, INSERTED.IdUsuario, INSERTED.NombreUsuario,
                        INSERTED.FechaApertura, INSERTED.MontoInicial, INSERTED.Estado,
                        INSERTED.ObservacionesApertura
                 VALUES
-                    (@idUsuario, @nombreUsuario, @montoInicial, 'Abierto', @obs)
+                    (@idSuc, @idUsuario, @nombreUsuario, @montoInicial, 'Abierto', @obs)
             `;
 
         const inserted = await pool.request()
+            .input("idSuc", sql.Int, idSucursal)
             .input("idUsuario", sql.Int, req.usuario.id)
             .input("nombreUsuario", sql.NVarChar(100), req.usuario.nombre || req.usuario.usuario || "Usuario")
             .input("montoInicial", sql.Decimal(12, 2), redondear(montoInicial))
@@ -148,6 +191,7 @@ async function abrirCaja(req, res) {
 
         neurona.emitir("caja:abierta", {
             idTurno: turno.IdTurno,
+            idSucursal,
             montoInicial: turno.MontoInicial,
             usuario: turno.NombreUsuario
         }, { origen: "caja.controller", idUsuario: req.usuario.id });
@@ -157,12 +201,14 @@ async function abrirCaja(req, res) {
             turno
         });
     } catch (error) {
+        if (error && error.status) return res.status(error.status).json({ mensaje: error.message });
         return responderErrorInterno(res, "No se pudo abrir la caja", error);
     }
 }
 
 async function registrarMovimientoCaja(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: true });
         const tipo = String(req.body?.tipo || "").trim();
         const concepto = typeof req.body?.concepto === "string" ? req.body.concepto.trim() : "";
         const monto = redondear(req.body?.monto);
@@ -189,13 +235,18 @@ async function registrarMovimientoCaja(req, res) {
         }
 
         const pool = await sql.connect(config);
-        const resTurno = await pool.request().query(`
-            SELECT TOP 1 IdTurno, MontoInicial FROM dbo.TurnosCaja WHERE Estado = 'Abierto' ORDER BY IdTurno DESC
-        `);
+        const resTurno = await pool.request()
+            .input("idSuc", sql.Int, idSucursal)
+            .query(`
+                SELECT TOP 1 IdTurno, MontoInicial
+                FROM dbo.TurnosCaja
+                WHERE Estado = 'Abierto' AND IdSucursal = @idSuc
+                ORDER BY IdTurno DESC
+            `);
 
         if (resTurno.recordset.length === 0) {
             return res.status(409).json({
-                mensaje: "No hay ningún turno de caja abierto."
+                mensaje: "No hay ningún turno de caja abierto en esta sucursal."
             });
         }
 
@@ -212,20 +263,21 @@ async function registrarMovimientoCaja(req, res) {
 
         const queryInsert = isSqlite
             ? `
-                INSERT INTO MovimientosCaja (IdTurno, Tipo, Concepto, Monto, Metodo, IdUsuario, Observaciones)
-                VALUES (@idTurno, @tipo, @concepto, @monto, 'Efectivo', @idUsuario, @obs)
-                RETURNING IdMovimientoCaja, IdTurno, Tipo, Concepto, Monto, Metodo, Fecha, Observaciones
+                INSERT INTO MovimientosCaja (IdTurno, IdSucursal, Tipo, Concepto, Monto, Metodo, IdUsuario, Observaciones)
+                VALUES (@idTurno, @idSuc, @tipo, @concepto, @monto, 'Efectivo', @idUsuario, @obs)
+                RETURNING IdMovimientoCaja, IdTurno, IdSucursal, Tipo, Concepto, Monto, Metodo, Fecha, Observaciones
             `
             : `
-                INSERT INTO dbo.MovimientosCaja (IdTurno, Tipo, Concepto, Monto, Metodo, IdUsuario, Observaciones)
-                OUTPUT INSERTED.IdMovimientoCaja, INSERTED.IdTurno, INSERTED.Tipo,
+                INSERT INTO dbo.MovimientosCaja (IdTurno, IdSucursal, Tipo, Concepto, Monto, Metodo, IdUsuario, Observaciones)
+                OUTPUT INSERTED.IdMovimientoCaja, INSERTED.IdTurno, INSERTED.IdSucursal, INSERTED.Tipo,
                        INSERTED.Concepto, INSERTED.Monto, INSERTED.Metodo,
                        INSERTED.Fecha, INSERTED.Observaciones
-                VALUES (@idTurno, @tipo, @concepto, @monto, 'Efectivo', @idUsuario, @obs)
+                VALUES (@idTurno, @idSuc, @tipo, @concepto, @monto, 'Efectivo', @idUsuario, @obs)
             `;
 
         const inserted = await pool.request()
             .input("idTurno", sql.Int, idTurno)
+            .input("idSuc", sql.Int, idSucursal)
             .input("tipo", sql.VarChar(20), tipo)
             .input("concepto", sql.NVarChar(150), concepto)
             .input("monto", sql.Decimal(12, 2), monto)
@@ -237,6 +289,7 @@ async function registrarMovimientoCaja(req, res) {
 
         neurona.emitir("caja:movimiento_registrado", {
             idTurno,
+            idSucursal,
             idMovimientoCaja: movimiento.IdMovimientoCaja,
             tipo,
             concepto,
@@ -248,12 +301,14 @@ async function registrarMovimientoCaja(req, res) {
             movimiento
         });
     } catch (error) {
+        if (error && error.status) return res.status(error.status).json({ mensaje: error.message });
         return responderErrorInterno(res, "No se pudo registrar el movimiento de caja", error);
     }
 }
 
 async function cerrarCaja(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: true });
         const montoContado = redondear(req.body?.montoContado);
         const observaciones = typeof req.body?.observaciones === "string"
             ? req.body.observaciones.trim().slice(0, 255)
@@ -266,16 +321,18 @@ async function cerrarCaja(req, res) {
         }
 
         const pool = await sql.connect(config);
-        const resTurno = await pool.request().query(`
-            SELECT TOP 1 IdTurno, MontoInicial
-            FROM dbo.TurnosCaja
-            WHERE Estado = 'Abierto'
-            ORDER BY IdTurno DESC
-        `);
+        const resTurno = await pool.request()
+            .input("idSuc", sql.Int, idSucursal)
+            .query(`
+                SELECT TOP 1 IdTurno, MontoInicial
+                FROM dbo.TurnosCaja
+                WHERE Estado = 'Abierto' AND IdSucursal = @idSuc
+                ORDER BY IdTurno DESC
+            `);
 
         if (resTurno.recordset.length === 0) {
             return res.status(409).json({
-                mensaje: "No hay ningún turno de caja abierto para cerrar."
+                mensaje: "No hay ningún turno de caja abierto para cerrar en esta sucursal."
             });
         }
 
@@ -303,6 +360,7 @@ async function cerrarCaja(req, res) {
 
         neurona.emitir("caja:cerrada", {
             idTurno: turno.IdTurno,
+            idSucursal,
             montoEsperado: resumen.montoEsperado,
             montoContado,
             diferencia
@@ -312,6 +370,7 @@ async function cerrarCaja(req, res) {
             mensaje: "Caja cerrada correctamente.",
             arqueo: {
                 idTurno: turno.IdTurno,
+                idSucursal,
                 montoInicial: turno.MontoInicial,
                 totalVentasEfectivo: resumen.totalVentasEfectivo,
                 totalIngresos: resumen.totalIngresos,
@@ -322,6 +381,7 @@ async function cerrarCaja(req, res) {
             }
         });
     } catch (error) {
+        if (error && error.status) return res.status(error.status).json({ mensaje: error.message });
         return responderErrorInterno(res, "No se pudo cerrar la caja", error);
     }
 }

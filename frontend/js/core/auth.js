@@ -113,6 +113,11 @@ async function fetchAutenticado(ruta, opciones = {}) {
 
     headers.set("Authorization", `Bearer ${token}`);
 
+    const sucActiva = obtenerSucursalActiva();
+    if (sucActiva && sucActiva.id) {
+        headers.set("X-Sucursal-Id", String(sucActiva.id));
+    }
+
     const respuesta = await fetch(`${API_URL}${ruta}`, {
         ...opciones,
         headers
@@ -138,23 +143,47 @@ async function fetchAutenticado(ruta, opciones = {}) {
 
 
 // ==========================================
-// VERIFICAR SI EL USUARIO ES ADMINISTRADOR
+// ROLES Y SUCURSAL ACTIVA
 // ==========================================
 
-function esAdministrador() {
-
+function esUsuarioGlobal() {
     try {
+        const usuario = JSON.parse(sessionStorage.getItem("usuario"));
+        return ["Duena", "Encargada", "Administrador"].includes(usuario?.rol);
+    } catch {
+        return false;
+    }
+}
 
-        const usuario = JSON.parse(
-            sessionStorage.getItem("usuario")
-        );
-
-        return usuario?.rol === "Administrador";
-
+function esAdministrador() {
+    try {
+        const usuario = JSON.parse(sessionStorage.getItem("usuario"));
+        return ["Duena", "Encargada", "AdministradorTienda", "Administrador"].includes(usuario?.rol);
     } catch (error) {
-
         console.error("Error al verificar el rol:", error);
         return false;
+    }
+}
+
+function obtenerSucursalActiva() {
+    try {
+        const usuario = JSON.parse(sessionStorage.getItem("usuario"));
+        if (!usuario) return { id: null, nombre: "", esGlobal: false };
+        if (["Duena", "Encargada", "Administrador"].includes(usuario.rol)) {
+            const idGuardado = sessionStorage.getItem("souvanic_sucursal_activa");
+            const nomGuardado = sessionStorage.getItem("souvanic_sucursal_nombre");
+            if (idGuardado && idGuardado !== "todas") {
+                return { id: Number(idGuardado), nombre: nomGuardado || `Sucursal #${idGuardado}`, esGlobal: true };
+            }
+            return { id: "todas", nombre: "Vista Consolidada", esGlobal: true };
+        }
+        return {
+            id: usuario.idSucursal ? Number(usuario.idSucursal) : null,
+            nombre: usuario.sucursalNombre || "Sin sucursal asignada",
+            esGlobal: false
+        };
+    } catch {
+        return { id: null, nombre: "", esGlobal: false };
     }
 }
 

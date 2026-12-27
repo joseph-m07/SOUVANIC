@@ -116,4 +116,17 @@ Antes de dar por cerrada cualquier fase, el agente **DEBE** cumplir sin excepci�
 - [x] **Reportes y Errores**: Filtro de fechas en `entregasPorRepartidor`, `CostoUnitario` histórico + ajuste por devoluciones, y `responderErrorInterno` en `facturas` y `compras`.
 - [x] **Entorno y Documentación**: `Backend/.env.example`, `README.md` operativo completo y rotación de `JWT_SECRET`.
 
+---
+
+## Fase Multisucursal — Arquitectura Corporativa (4 Sucursales)
+- [x] **Sucursales administrables**: Tabla `Sucursales` con `Bellarte`, `Anche`, `Acuarela` (Estelí) y `Shoppin place`.
+- [x] **Roles y seguridad estricta**: `Duena`, `Encargada`, `AdministradorTienda`, `Vendedor` (y compatibilidad `Administrador` legado) validados en backend (`auth.middleware.js` + `sucursal.util.js`).
+- [x] **Selector de sucursal**: Selector dinámico en `sidebar.js` para roles globales (incluye Vista Consolidada) y badge fijo para roles locales.
+- [x] **Inventario independiente**: `InventarioSucursal` e `InventarioVarianteSucursal` con catálogo compartido en `Productos`.
+- [x] **Recepciones y Distribución**: Modalidad `Encargada` (pendiente de distribución a varias tiendas) y Modalidad `Directa` (entrega directa del proveedor a una tienda).
+- [x] **Traslados entre sucursales**: Flujo completo (`Borrador` / `PendienteAutorizacion` → `Despachado` → `Recibido` / `RecibidoConDiferencias` / `Cancelado`).
+- [x] **Módulos adaptados**: POS, Caja, Gastos, Cobranza, Delivery, Compras, Dashboard y Reportes segmentados por sucursal.
+- [x] **Migración no destructiva e idempotente**: Respaldo previo verificable (`souvanic-pre-multisucursal.db`) e históricos preservados con `IdSucursal = NULL`.
+- [x] **Pruebas obligatorias**: 17/17 pruebas multisucursal aprobadas sobre BD temporal aislada.
+
 

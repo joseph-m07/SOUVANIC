@@ -2,22 +2,46 @@
 
 const { sql, config, isSqlite } = require("../config/database");
 const { responderErrorInterno } = require("../utils/http-error");
+const { resolverSucursalPeticion } = require("../utils/sucursal.util");
+const { ajustarStockVarianteSucursal } = require("../utils/inventario-sucursal.util");
 const { neurona } = require("../core/neurona");
 
 async function listarVariantes(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: false });
         const codigo = String(req.params.codigo || "").trim();
         const pool = await sql.connect(config);
+
+        if (idSucursal) {
+            const resVar = await pool.request()
+                .input("codigo", sql.VarChar(20), codigo)
+                .input("idSuc", sql.Int, idSucursal)
+                .query(`
+                    SELECT pv.IdVariante, pv.CodigoProducto, pv.Talla, pv.Color, pv.SKU,
+                           COALESCE(ivs.Stock, 0) AS Stock,
+                           @idSuc AS IdSucursal
+                    FROM dbo.ProductoVariantes pv
+                    LEFT JOIN dbo.InventarioVarianteSucursal ivs
+                        ON pv.IdVariante = ivs.IdVariante AND ivs.IdSucursal = @idSuc
+                    WHERE pv.CodigoProducto = @codigo
+                    ORDER BY pv.IdVariante ASC
+                `);
+            return res.json(resVar.recordset || []);
+        }
+
         const resVar = await pool.request()
             .input("codigo", sql.VarChar(20), codigo)
             .query(`
-                SELECT IdVariante, CodigoProducto, Talla, Color, SKU, Stock
-                FROM dbo.ProductoVariantes
-                WHERE CodigoProducto = @codigo
-                ORDER BY IdVariante ASC
+                SELECT pv.IdVariante, pv.CodigoProducto, pv.Talla, pv.Color, pv.SKU,
+                       COALESCE((SELECT SUM(Stock) FROM dbo.InventarioVarianteSucursal ivs WHERE ivs.IdVariante = pv.IdVariante), 0) AS Stock,
+                       NULL AS IdSucursal
+                FROM dbo.ProductoVariantes pv
+                WHERE pv.CodigoProducto = @codigo
+                ORDER BY pv.IdVariante ASC
             `);
         res.json(resVar.recordset || []);
     } catch (error) {
+        if (error && error.status) return res.status(error.status).json({ mensaje: error.message });
         return responderErrorInterno(res, "No se pudieron obtener las variantes", error);
     }
 }

@@ -2,6 +2,7 @@
 
 const { sql, config, isSqlite } = require("../config/database");
 const { responderErrorInterno } = require("../utils/http-error");
+const { resolverSucursalPeticion, esRolGlobal } = require("../utils/sucursal.util");
 const { neurona } = require("../core/neurona");
 
 const ESTADOS_ENVIO = ["Pendiente", "Preparando", "En camino", "Entregado", "Cancelado"];
@@ -158,16 +159,24 @@ async function listarEnvios(req, res) {
         const pool = await sql.connect(config);
         const estado = String(req.query?.estado || "").trim();
 
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: false });
         const request = pool.request();
-        let filtro = "";
+        const conds = [];
         if (estado && ESTADOS_ENVIO.includes(estado)) {
             request.input("estado", sql.VarChar(20), estado);
-            filtro = "WHERE e.Estado = @estado";
+            conds.push("e.Estado = @estado");
         }
+        if (idSucursal) {
+            request.input("idSuc", sql.Int, idSucursal);
+            conds.push("e.IdSucursal = @idSuc");
+        }
+        const filtro = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
 
         const resEnvios = await request.query(`
             SELECT
                 e.IdEnvio,
+                e.IdSucursal,
+                COALESCE(s.Nombre, 'Sin asignar') AS SucursalNombre,
                 e.IdFactura,
                 e.IdCliente,
                 c.Nombre AS ClienteNombre,
@@ -191,6 +200,7 @@ async function listarEnvios(req, res) {
                 f.Total AS TotalFactura,
                 f.Estado AS EstadoFactura
             FROM dbo.Envios e
+            LEFT JOIN dbo.Sucursales s ON e.IdSucursal = s.IdSucursal
             LEFT JOIN dbo.Clientes c ON e.IdCliente = c.IdCliente
             LEFT JOIN dbo.Clientes rep ON e.IdRepartidor = rep.IdCliente
             LEFT JOIN dbo.ZonasDelivery z ON e.IdZona = z.IdZona
@@ -245,6 +255,18 @@ async function crearEnvio(req, res) {
         }
 
         const pool = await sql.connect(config);
+        const resFac = await pool.request()
+            .input("idFac", sql.Int, idFactura)
+            .query("SELECT IdSucursal FROM dbo.Facturas WHERE IdFactura = @idFac");
+        if (resFac.recordset.length === 0) {
+            return res.status(404).json({ mensaje: "La factura indicada no existe." });
+        }
+        const idSucFactura = resFac.recordset[0].IdSucursal ? Number(resFac.recordset[0].IdSucursal) : null;
+        if (!esRolGlobal(req.usuario.rol) && idSucFactura !== Number(req.usuario.idSucursal)) {
+            return res.status(403).json({ mensaje: "No tenés permisos para crear envíos de otra sucursal." });
+        }
+        const idSucursal = idSucFactura || await resolverSucursalPeticion(req, { requerirConcreta: true });
+
         let zonaNombre = null;
         if (idZona) {
             const resZ = await pool.request()
@@ -256,26 +278,26 @@ async function crearEnvio(req, res) {
         const queryInsert = isSqlite
             ? `
                 INSERT INTO Envios (
-                    IdFactura, IdCliente, IdZona, ZonaNombre, CostoEnvio,
+                    IdFactura, IdSucursal, IdCliente, IdZona, ZonaNombre, CostoEnvio,
                     DireccionEntrega, ReferenciaEntrega, Latitud, Longitud,
                     IdRepartidor, Estado, PagoContraEntrega, MontoCobrar, Cobrado, Observaciones
                 )
                 VALUES (
-                    @idFactura, @idCliente, @idZona, @zonaNombre, @costoEnvio,
+                    @idFactura, @idSuc, @idCliente, @idZona, @zonaNombre, @costoEnvio,
                     @direccion, @referencia, @latitud, @longitud,
                     @idRepartidor, 'Pendiente', @cod, @montoCobrar, 0, @obs
                 )
-                RETURNING IdEnvio, IdFactura, IdCliente, Estado, FechaCreacion
+                RETURNING IdEnvio, IdFactura, IdSucursal, IdCliente, Estado, FechaCreacion
             `
             : `
                 INSERT INTO dbo.Envios (
-                    IdFactura, IdCliente, IdZona, ZonaNombre, CostoEnvio,
+                    IdFactura, IdSucursal, IdCliente, IdZona, ZonaNombre, CostoEnvio,
                     DireccionEntrega, ReferenciaEntrega, Latitud, Longitud,
                     IdRepartidor, Estado, PagoContraEntrega, MontoCobrar, Cobrado, Observaciones
                 )
-                OUTPUT INSERTED.IdEnvio, INSERTED.IdFactura, INSERTED.IdCliente, INSERTED.Estado, INSERTED.FechaCreacion
+                OUTPUT INSERTED.IdEnvio, INSERTED.IdFactura, INSERTED.IdSucursal, INSERTED.IdCliente, INSERTED.Estado, INSERTED.FechaCreacion
                 VALUES (
-                    @idFactura, @idCliente, @idZona, @zonaNombre, @costoEnvio,
+                    @idFactura, @idSuc, @idCliente, @idZona, @zonaNombre, @costoEnvio,
                     @direccion, @referencia, @latitud, @longitud,
                     @idRepartidor, 'Pendiente', @cod, @montoCobrar, 0, @obs
                 )
@@ -283,6 +305,7 @@ async function crearEnvio(req, res) {
 
         const inserted = await pool.request()
             .input("idFactura", sql.Int, idFactura)
+            .input("idSuc", sql.Int, idSucursal)
             .input("idCliente", sql.VarChar(29), idCliente)
             .input("idZona", sql.Int, idZona)
             .input("zonaNombre", sql.NVarChar(100), zonaNombre)
@@ -348,6 +371,9 @@ async function actualizarEstadoEnvio(req, res) {
         }
 
         const envioActual = resActual.recordset[0];
+        if (!esRolGlobal(req.usuario.rol) && envioActual.IdSucursal && Number(envioActual.IdSucursal) !== Number(req.usuario.idSucursal)) {
+            return res.status(403).json({ mensaje: "No tenés permisos para modificar envíos de otra sucursal." });
+        }
         const nuevoEstado = estado || envioActual.Estado;
         const nuevoRepartidor = idRepartidor !== undefined ? idRepartidor : envioActual.IdRepartidor;
         const nuevoCobrado = liquidarPago ? 1 : Number(envioActual.Cobrado || 0);

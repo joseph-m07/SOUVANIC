@@ -2,6 +2,8 @@
 
 const { sql, config, isSqlite } = require("../config/database");
 const { responderErrorInterno } = require("../utils/http-error");
+const { resolverSucursalPeticion, esRolGlobal } = require("../utils/sucursal.util");
+const { ajustarStockSucursal } = require("../utils/inventario-sucursal.util");
 const { neurona } = require("../core/neurona");
 
 function redondear(valor) {
@@ -10,10 +12,19 @@ function redondear(valor) {
 
 async function listarCompras(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: false });
         const pool = await sql.connect(config);
-        const resCompras = await pool.request().query(`
+        const reqSql = pool.request();
+        let filtro = "";
+        if (idSucursal) {
+            reqSql.input("idSuc", sql.Int, idSucursal);
+            filtro = "WHERE c.IdSucursal = @idSuc";
+        }
+        const resCompras = await reqSql.query(`
             SELECT
                 c.IdCompra,
+                c.IdSucursal,
+                COALESCE(s.Nombre, 'Sin asignar (Histórico)') AS SucursalNombre,
                 c.IdProveedor,
                 p.Nombre AS ProveedorNombre,
                 c.NumeroDocumento,
@@ -23,11 +34,14 @@ async function listarCompras(req, res) {
                 c.Observaciones
             FROM dbo.Compras c
             LEFT JOIN dbo.Clientes p ON c.IdProveedor = p.IdCliente
+            LEFT JOIN dbo.Sucursales s ON c.IdSucursal = s.IdSucursal
+            ${filtro}
             ORDER BY c.IdCompra DESC
         `);
 
         res.json(resCompras.recordset || []);
     } catch (error) {
+        if (error && error.status) return res.status(error.status).json({ mensaje: error.message });
         return responderErrorInterno(res, "No se pudieron obtener las compras", error);
     }
 }
@@ -72,6 +86,13 @@ async function obtenerDetalleCompra(req, res) {
 }
 
 async function crearCompra(req, res) {
+    let idSucursal;
+    try {
+        idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: true });
+    } catch (err) {
+        return res.status(err.status || 403).json({ mensaje: err.message });
+    }
+
     const idProveedor = typeof req.body?.idProveedor === "string" ? req.body.idProveedor.trim() : "";
     const numeroDocumento = typeof req.body?.numeroDocumento === "string"
         ? req.body.numeroDocumento.trim().slice(0, 60)
@@ -123,17 +144,18 @@ async function crearCompra(req, res) {
 
         const queryInsertCompra = isSqlite
             ? `
-                INSERT INTO Compras (IdProveedor, NumeroDocumento, Total, Estado, Observaciones, IdUsuario)
-                VALUES (@idProv, @doc, @total, 'Registrada', @obs, @idUsuario)
+                INSERT INTO Compras (IdSucursal, IdProveedor, NumeroDocumento, Total, Estado, Observaciones, IdUsuario)
+                VALUES (@idSuc, @idProv, @doc, @total, 'Registrada', @obs, @idUsuario)
                 RETURNING IdCompra
             `
             : `
-                INSERT INTO dbo.Compras (IdProveedor, NumeroDocumento, Total, Estado, Observaciones, IdUsuario)
+                INSERT INTO dbo.Compras (IdSucursal, IdProveedor, NumeroDocumento, Total, Estado, Observaciones, IdUsuario)
                 OUTPUT INSERTED.IdCompra
-                VALUES (@idProv, @doc, @total, 'Registrada', @obs, @idUsuario)
+                VALUES (@idSuc, @idProv, @doc, @total, 'Registrada', @obs, @idUsuario)
             `;
 
         const insCompra = await new sql.Request(transaccion)
+            .input("idSuc", sql.Int, idSucursal)
             .input("idProv", sql.VarChar(29), idProveedor)
             .input("doc", sql.NVarChar(60), numeroDocumento || null)
             .input("total", sql.Decimal(12, 2), totalCompra)
@@ -152,8 +174,11 @@ async function crearCompra(req, res) {
                 throw new Error(`El producto ${it.codigo} no existe.`);
             }
 
-            const stockAnterior = Number(resProd.recordset[0].Stock || 0);
-            const stockNuevo = Math.round((stockAnterior + it.cantidad) * 1000) / 1000;
+            const { stockAnterior, stockNuevo } = await ajustarStockSucursal(transaccion, {
+                codigoProducto: it.codigo,
+                idSucursal,
+                delta: it.cantidad
+            });
 
             await new sql.Request(transaccion)
                 .input("idCompra", sql.Int, idCompra)
@@ -168,12 +193,10 @@ async function crearCompra(req, res) {
 
             await new sql.Request(transaccion)
                 .input("codigo", sql.VarChar(20), it.codigo)
-                .input("stock", sql.Decimal(12, 3), stockNuevo)
                 .input("costo", sql.Decimal(12, 2), it.costoUnitario)
                 .query(`
                     UPDATE dbo.Productos
-                    SET Stock = @stock,
-                        Costo = @costo
+                    SET Costo = @costo
                     WHERE CodigoProducto = @codigo
                 `);
 
@@ -184,11 +207,12 @@ async function crearCompra(req, res) {
                 .input("nuevo", sql.Decimal(12, 3), stockNuevo)
                 .input("motivo", sql.NVarChar(255), `Compra #${idCompra}${numeroDocumento ? ` (${numeroDocumento})` : ""}`)
                 .input("usuario", sql.Int, req.usuario.id)
+                .input("idSuc", sql.Int, idSucursal)
                 .query(`
                     INSERT INTO dbo.MovimientosInventario
-                        (CodigoProducto, TipoMovimiento, Cantidad, StockAnterior, StockNuevo, Motivo, IdUsuario)
+                        (CodigoProducto, TipoMovimiento, Cantidad, StockAnterior, StockNuevo, Motivo, IdUsuario, IdSucursal)
                     VALUES
-                        (@codigo, 'Entrada', @cantidad, @anterior, @nuevo, @motivo, @usuario)
+                        (@codigo, 'Entrada', @cantidad, @anterior, @nuevo, @motivo, @usuario, @idSuc)
                 `);
         }
 

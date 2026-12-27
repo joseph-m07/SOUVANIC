@@ -25,6 +25,9 @@ const cobranzaRoutes = require("./routes/cobranza.routes");
 const catalogoRoutes = require("./routes/catalogo.routes");
 const reportesRoutes = require("./routes/reportes.routes");
 const configuracionRoutes = require("./routes/configuracion.routes");
+const sucursalesRoutes = require("./routes/sucursales.routes");
+const recepcionesRoutes = require("./routes/recepciones.routes");
+const trasladosRoutes = require("./routes/traslados.routes");
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -93,6 +96,9 @@ app.use("/cobranza", cobranzaRoutes);
 app.use("/catalogo", catalogoRoutes);
 app.use("/reportes", reportesRoutes);
 app.use("/configuracion", configuracionRoutes);
+app.use("/sucursales", sucursalesRoutes);
+app.use("/recepciones", recepcionesRoutes);
+app.use("/traslados", trasladosRoutes);
 
 function obtenerIpsLocales() {
     const interfaces = os.networkInterfaces();

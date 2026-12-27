@@ -276,6 +276,135 @@ async function asegurarEsquemaSqlite() {
 
         INSERT OR IGNORE INTO ConfiguracionNegocio (IdConfig, NombreNegocio, Telefono, Direccion, MensajeVoucher)
         VALUES (1, 'Nicaragua Souvenir (SOUVANIC)', '2222-0000', 'Managua, Nicaragua', '¡Gracias por su compra!');
+
+        CREATE TABLE IF NOT EXISTS Sucursales (
+            IdSucursal INTEGER PRIMARY KEY AUTOINCREMENT,
+            Nombre TEXT NOT NULL UNIQUE,
+            Ubicacion TEXT NULL,
+            Activa INTEGER NOT NULL DEFAULT 1,
+            FechaCreacion TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+
+        INSERT OR IGNORE INTO Sucursales (Nombre, Ubicacion, Activa) VALUES ('Bellarte', NULL, 1);
+        INSERT OR IGNORE INTO Sucursales (Nombre, Ubicacion, Activa) VALUES ('Anche', NULL, 1);
+        INSERT OR IGNORE INTO Sucursales (Nombre, Ubicacion, Activa) VALUES ('Acuarela', 'Estelí', 1);
+        INSERT OR IGNORE INTO Sucursales (Nombre, Ubicacion, Activa) VALUES ('Shoppin place', NULL, 1);
+
+        CREATE TABLE IF NOT EXISTS InventarioSucursal (
+            IdInventarioSucursal INTEGER PRIMARY KEY AUTOINCREMENT,
+            CodigoProducto TEXT NOT NULL,
+            IdSucursal INTEGER NOT NULL,
+            Stock REAL NOT NULL DEFAULT 0,
+            StockMinimo INTEGER NULL,
+            FechaActualizacion TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE(CodigoProducto, IdSucursal)
+        );
+
+        CREATE TABLE IF NOT EXISTS InventarioVarianteSucursal (
+            IdInventarioVariante INTEGER PRIMARY KEY AUTOINCREMENT,
+            CodigoProducto TEXT NOT NULL,
+            IdVariante INTEGER NOT NULL,
+            IdSucursal INTEGER NOT NULL,
+            Stock REAL NOT NULL DEFAULT 0,
+            UNIQUE(IdVariante, IdSucursal)
+        );
+
+        CREATE TABLE IF NOT EXISTS RecepcionesMercancia (
+            IdRecepcion INTEGER PRIMARY KEY AUTOINCREMENT,
+            Modalidad TEXT NOT NULL DEFAULT 'Encargada',
+            IdProveedor TEXT NOT NULL,
+            IdCompra INTEGER NULL,
+            NumeroDocumento TEXT NULL,
+            IdSucursalDestino INTEGER NULL,
+            IdUsuarioRecibe INTEGER NULL,
+            NombreRecibe TEXT NULL,
+            Estado TEXT NOT NULL DEFAULT 'PendienteDistribucion',
+            Total REAL NOT NULL DEFAULT 0,
+            Observaciones TEXT NULL,
+            FechaRecepcion TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+
+        CREATE TABLE IF NOT EXISTS DetalleRecepcion (
+            IdDetalleRecepcion INTEGER PRIMARY KEY AUTOINCREMENT,
+            IdRecepcion INTEGER NOT NULL,
+            CodigoProducto TEXT NOT NULL,
+            CantidadRecibida REAL NOT NULL,
+            CantidadDistribuida REAL NOT NULL DEFAULT 0,
+            CostoUnitario REAL NOT NULL DEFAULT 0,
+            Subtotal REAL NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS DistribucionRecepcion (
+            IdDistribucion INTEGER PRIMARY KEY AUTOINCREMENT,
+            IdRecepcion INTEGER NOT NULL,
+            IdDetalleRecepcion INTEGER NOT NULL,
+            CodigoProducto TEXT NOT NULL,
+            IdSucursal INTEGER NOT NULL,
+            Cantidad REAL NOT NULL,
+            IdUsuarioEntrega INTEGER NULL,
+            IdUsuarioConfirma INTEGER NULL,
+            Estado TEXT NOT NULL DEFAULT 'Confirmada',
+            FechaEntrega TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            FechaConfirmacion TEXT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS Traslados (
+            IdTraslado INTEGER PRIMARY KEY AUTOINCREMENT,
+            IdSucursalOrigen INTEGER NOT NULL,
+            IdSucursalDestino INTEGER NOT NULL,
+            Estado TEXT NOT NULL DEFAULT 'Borrador',
+            IdUsuarioCrea INTEGER NULL,
+            IdUsuarioAutoriza INTEGER NULL,
+            IdUsuarioDespacha INTEGER NULL,
+            IdUsuarioRecibe INTEGER NULL,
+            Observaciones TEXT NULL,
+            ObservacionesRecepcion TEXT NULL,
+            FechaCreacion TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            FechaDespacho TEXT NULL,
+            FechaRecepcion TEXT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS DetalleTraslado (
+            IdDetalleTraslado INTEGER PRIMARY KEY AUTOINCREMENT,
+            IdTraslado INTEGER NOT NULL,
+            CodigoProducto TEXT NOT NULL,
+            CantidadSolicitada REAL NOT NULL,
+            CantidadDespachada REAL NOT NULL DEFAULT 0,
+            CantidadRecibida REAL NOT NULL DEFAULT 0,
+            Diferencia REAL NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS CargasInicialesInventario (
+            IdCargaInicial INTEGER PRIMARY KEY AUTOINCREMENT,
+            IdSucursal INTEGER NOT NULL,
+            CodigoProducto TEXT NOT NULL,
+            IdVariante INTEGER NULL,
+            VarianteClave INTEGER NOT NULL DEFAULT 0,
+            Cantidad REAL NOT NULL,
+            IdUsuario INTEGER NULL,
+            Observaciones TEXT NULL,
+            Fecha TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE(IdSucursal, CodigoProducto, VarianteClave)
+        );
+    `);
+
+    // Columnas IdSucursal aditivas (históricos permanecen en NULL = pendiente de asignación)
+    const tablasConSucursal = [
+        "Usuarios", "Facturas", "MovimientosInventario", "TurnosCaja",
+        "MovimientosCaja", "Compras", "Gastos", "Abonos",
+        "Devoluciones", "Envios", "LotesVencimiento"
+    ];
+    for (const tabla of tablasConSucursal) {
+        const cols = db.prepare(`PRAGMA table_info(${tabla})`).all().map(c => c.name);
+        if (!cols.includes("IdSucursal")) {
+            db.exec(`ALTER TABLE ${tabla} ADD COLUMN IdSucursal INTEGER NULL;`);
+        }
+    }
+
+    db.exec(`
+        UPDATE Usuarios
+        SET Rol = 'Duena', IdSucursal = NULL
+        WHERE LOWER(Usuario) = 'cmairena' AND (Rol <> 'Duena' OR IdSucursal IS NOT NULL);
     `);
 
     const colsClientes = db.prepare("PRAGMA table_info(Clientes)").all().map(c => c.name);
@@ -791,6 +920,165 @@ async function asegurarEsquemaIntegral() {
 
             IF COL_LENGTH('dbo.MovimientosInventario', 'IdVariante') IS NULL
                 ALTER TABLE dbo.MovimientosInventario ADD IdVariante INT NULL;
+
+            IF OBJECT_ID('dbo.Sucursales', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.Sucursales (
+                    IdSucursal INT IDENTITY(1, 1) NOT NULL CONSTRAINT PK_Sucursales PRIMARY KEY,
+                    Nombre NVARCHAR(80) NOT NULL CONSTRAINT UQ_Sucursales_Nombre UNIQUE,
+                    Ubicacion NVARCHAR(150) NULL,
+                    Activa BIT NOT NULL CONSTRAINT DF_Sucursales_Activa DEFAULT (1),
+                    FechaCreacion DATETIME2 NOT NULL CONSTRAINT DF_Sucursales_Fecha DEFAULT (SYSDATETIME())
+                );
+            END
+
+            IF NOT EXISTS (SELECT 1 FROM dbo.Sucursales WHERE Nombre = 'Bellarte')
+                INSERT INTO dbo.Sucursales (Nombre, Ubicacion, Activa) VALUES ('Bellarte', NULL, 1);
+            IF NOT EXISTS (SELECT 1 FROM dbo.Sucursales WHERE Nombre = 'Anche')
+                INSERT INTO dbo.Sucursales (Nombre, Ubicacion, Activa) VALUES ('Anche', NULL, 1);
+            IF NOT EXISTS (SELECT 1 FROM dbo.Sucursales WHERE Nombre = 'Acuarela')
+                INSERT INTO dbo.Sucursales (Nombre, Ubicacion, Activa) VALUES ('Acuarela', N'Estelí', 1);
+            IF NOT EXISTS (SELECT 1 FROM dbo.Sucursales WHERE Nombre = 'Shoppin place')
+                INSERT INTO dbo.Sucursales (Nombre, Ubicacion, Activa) VALUES ('Shoppin place', NULL, 1);
+
+            IF OBJECT_ID('dbo.InventarioSucursal', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.InventarioSucursal (
+                    IdInventarioSucursal INT IDENTITY(1, 1) NOT NULL CONSTRAINT PK_InventarioSucursal PRIMARY KEY,
+                    CodigoProducto VARCHAR(20) NOT NULL,
+                    IdSucursal INT NOT NULL,
+                    Stock DECIMAL(12, 3) NOT NULL CONSTRAINT DF_InvSuc_Stock DEFAULT (0),
+                    StockMinimo INT NULL,
+                    FechaActualizacion DATETIME2 NOT NULL CONSTRAINT DF_InvSuc_Fecha DEFAULT (SYSDATETIME()),
+                    CONSTRAINT UQ_InvSuc_Prod_Suc UNIQUE (CodigoProducto, IdSucursal)
+                );
+            END
+
+            IF OBJECT_ID('dbo.InventarioVarianteSucursal', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.InventarioVarianteSucursal (
+                    IdInventarioVariante INT IDENTITY(1, 1) NOT NULL CONSTRAINT PK_InvVarSuc PRIMARY KEY,
+                    CodigoProducto VARCHAR(20) NOT NULL,
+                    IdVariante INT NOT NULL,
+                    IdSucursal INT NOT NULL,
+                    Stock DECIMAL(12, 3) NOT NULL CONSTRAINT DF_InvVarSuc_Stock DEFAULT (0),
+                    CONSTRAINT UQ_InvVarSuc UNIQUE (IdVariante, IdSucursal)
+                );
+            END
+
+            IF OBJECT_ID('dbo.RecepcionesMercancia', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.RecepcionesMercancia (
+                    IdRecepcion INT IDENTITY(1, 1) NOT NULL CONSTRAINT PK_RecepcionesMercancia PRIMARY KEY,
+                    Modalidad VARCHAR(20) NOT NULL CONSTRAINT DF_Rec_Mod DEFAULT ('Encargada'),
+                    IdProveedor VARCHAR(20) NOT NULL,
+                    IdCompra INT NULL,
+                    NumeroDocumento VARCHAR(60) NULL,
+                    IdSucursalDestino INT NULL,
+                    IdUsuarioRecibe INT NULL,
+                    NombreRecibe NVARCHAR(100) NULL,
+                    Estado VARCHAR(30) NOT NULL CONSTRAINT DF_Rec_Est DEFAULT ('PendienteDistribucion'),
+                    Total DECIMAL(12, 2) NOT NULL CONSTRAINT DF_Rec_Tot DEFAULT (0),
+                    Observaciones NVARCHAR(255) NULL,
+                    FechaRecepcion DATETIME2 NOT NULL CONSTRAINT DF_Rec_Fecha DEFAULT (SYSDATETIME())
+                );
+            END
+
+            IF OBJECT_ID('dbo.DetalleRecepcion', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.DetalleRecepcion (
+                    IdDetalleRecepcion INT IDENTITY(1, 1) NOT NULL CONSTRAINT PK_DetalleRecepcion PRIMARY KEY,
+                    IdRecepcion INT NOT NULL,
+                    CodigoProducto VARCHAR(20) NOT NULL,
+                    CantidadRecibida DECIMAL(12, 3) NOT NULL,
+                    CantidadDistribuida DECIMAL(12, 3) NOT NULL CONSTRAINT DF_DetRec_Dist DEFAULT (0),
+                    CostoUnitario DECIMAL(12, 2) NOT NULL CONSTRAINT DF_DetRec_Costo DEFAULT (0),
+                    Subtotal DECIMAL(12, 2) NOT NULL CONSTRAINT DF_DetRec_Sub DEFAULT (0)
+                );
+            END
+
+            IF OBJECT_ID('dbo.DistribucionRecepcion', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.DistribucionRecepcion (
+                    IdDistribucion INT IDENTITY(1, 1) NOT NULL CONSTRAINT PK_DistribucionRecepcion PRIMARY KEY,
+                    IdRecepcion INT NOT NULL,
+                    IdDetalleRecepcion INT NOT NULL,
+                    CodigoProducto VARCHAR(20) NOT NULL,
+                    IdSucursal INT NOT NULL,
+                    Cantidad DECIMAL(12, 3) NOT NULL,
+                    IdUsuarioEntrega INT NULL,
+                    IdUsuarioConfirma INT NULL,
+                    Estado VARCHAR(30) NOT NULL CONSTRAINT DF_DistRec_Est DEFAULT ('Confirmada'),
+                    FechaEntrega DATETIME2 NOT NULL CONSTRAINT DF_DistRec_FechaE DEFAULT (SYSDATETIME()),
+                    FechaConfirmacion DATETIME2 NULL
+                );
+            END
+
+            IF OBJECT_ID('dbo.Traslados', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.Traslados (
+                    IdTraslado INT IDENTITY(1, 1) NOT NULL CONSTRAINT PK_Traslados PRIMARY KEY,
+                    IdSucursalOrigen INT NOT NULL,
+                    IdSucursalDestino INT NOT NULL,
+                    Estado VARCHAR(30) NOT NULL CONSTRAINT DF_Tras_Est DEFAULT ('Borrador'),
+                    IdUsuarioCrea INT NULL,
+                    IdUsuarioAutoriza INT NULL,
+                    IdUsuarioDespacha INT NULL,
+                    IdUsuarioRecibe INT NULL,
+                    Observaciones NVARCHAR(255) NULL,
+                    ObservacionesRecepcion NVARCHAR(255) NULL,
+                    FechaCreacion DATETIME2 NOT NULL CONSTRAINT DF_Tras_FechaC DEFAULT (SYSDATETIME()),
+                    FechaDespacho DATETIME2 NULL,
+                    FechaRecepcion DATETIME2 NULL
+                );
+            END
+
+            IF OBJECT_ID('dbo.DetalleTraslado', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.DetalleTraslado (
+                    IdDetalleTraslado INT IDENTITY(1, 1) NOT NULL CONSTRAINT PK_DetalleTraslado PRIMARY KEY,
+                    IdTraslado INT NOT NULL,
+                    CodigoProducto VARCHAR(20) NOT NULL,
+                    CantidadSolicitada DECIMAL(12, 3) NOT NULL,
+                    CantidadDespachada DECIMAL(12, 3) NOT NULL CONSTRAINT DF_DetTras_Desp DEFAULT (0),
+                    CantidadRecibida DECIMAL(12, 3) NOT NULL CONSTRAINT DF_DetTras_Rec DEFAULT (0),
+                    Diferencia DECIMAL(12, 3) NOT NULL CONSTRAINT DF_DetTras_Dif DEFAULT (0)
+                );
+            END
+
+            IF OBJECT_ID('dbo.CargasInicialesInventario', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.CargasInicialesInventario (
+                    IdCargaInicial INT IDENTITY(1, 1) NOT NULL CONSTRAINT PK_CargasInicialesInv PRIMARY KEY,
+                    IdSucursal INT NOT NULL,
+                    CodigoProducto VARCHAR(20) NOT NULL,
+                    IdVariante INT NULL,
+                    VarianteClave INT NOT NULL CONSTRAINT DF_CargaIni_Var DEFAULT (0),
+                    Cantidad DECIMAL(12, 3) NOT NULL,
+                    IdUsuario INT NULL,
+                    Observaciones NVARCHAR(255) NULL,
+                    Fecha DATETIME2 NOT NULL CONSTRAINT DF_CargaIni_Fecha DEFAULT (SYSDATETIME()),
+                    CONSTRAINT UQ_CargaInicial_Suc_Prod_Var UNIQUE (IdSucursal, CodigoProducto, VarianteClave)
+                );
+            END
+
+            IF COL_LENGTH('dbo.Usuarios', 'IdSucursal') IS NULL ALTER TABLE dbo.Usuarios ADD IdSucursal INT NULL;
+            IF COL_LENGTH('dbo.Facturas', 'IdSucursal') IS NULL ALTER TABLE dbo.Facturas ADD IdSucursal INT NULL;
+            IF COL_LENGTH('dbo.MovimientosInventario', 'IdSucursal') IS NULL ALTER TABLE dbo.MovimientosInventario ADD IdSucursal INT NULL;
+            IF COL_LENGTH('dbo.TurnosCaja', 'IdSucursal') IS NULL ALTER TABLE dbo.TurnosCaja ADD IdSucursal INT NULL;
+            IF COL_LENGTH('dbo.MovimientosCaja', 'IdSucursal') IS NULL ALTER TABLE dbo.MovimientosCaja ADD IdSucursal INT NULL;
+            IF COL_LENGTH('dbo.Compras', 'IdSucursal') IS NULL ALTER TABLE dbo.Compras ADD IdSucursal INT NULL;
+            IF COL_LENGTH('dbo.Gastos', 'IdSucursal') IS NULL ALTER TABLE dbo.Gastos ADD IdSucursal INT NULL;
+            IF COL_LENGTH('dbo.Abonos', 'IdSucursal') IS NULL ALTER TABLE dbo.Abonos ADD IdSucursal INT NULL;
+            IF COL_LENGTH('dbo.Devoluciones', 'IdSucursal') IS NULL ALTER TABLE dbo.Devoluciones ADD IdSucursal INT NULL;
+            IF COL_LENGTH('dbo.Envios', 'IdSucursal') IS NULL ALTER TABLE dbo.Envios ADD IdSucursal INT NULL;
+            IF COL_LENGTH('dbo.LotesVencimiento', 'IdSucursal') IS NULL ALTER TABLE dbo.LotesVencimiento ADD IdSucursal INT NULL;
+        `);
+
+        await pool.request().query(`
+            UPDATE dbo.Usuarios
+            SET Rol = 'Duena', IdSucursal = NULL
+            WHERE LOWER(Usuario) = 'cmairena' AND (Rol <> 'Duena' OR IdSucursal IS NOT NULL);
         `);
 
         await pool.request().query(`

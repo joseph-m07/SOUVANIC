@@ -60,21 +60,27 @@ function registrarSinapsis() {
 
         const efectivo = Number(registro.payload?.efectivoAplicado || 0);
         const idFactura = registro.payload?.idFactura;
-        if (efectivo > 0 && idFactura) {
+        const idSucursal = registro.payload?.idSucursal ? Number(registro.payload.idSucursal) : null;
+        if (efectivo > 0 && idFactura && idSucursal) {
             const pool = await sql.connect(config);
-            const resTurno = await pool.request().query(`
-                SELECT TOP 1 IdTurno FROM dbo.TurnosCaja WHERE Estado = 'Abierto' ORDER BY IdTurno DESC
-            `);
+            const resTurno = await pool.request()
+                .input("idSuc", sql.Int, idSucursal)
+                .query(`
+                    SELECT TOP 1 IdTurno FROM dbo.TurnosCaja
+                    WHERE Estado = 'Abierto' AND IdSucursal = @idSuc
+                    ORDER BY IdTurno DESC
+                `);
             if (resTurno.recordset.length > 0) {
                 await pool.request()
                     .input("idTurno", sql.Int, resTurno.recordset[0].IdTurno)
+                    .input("idSuc", sql.Int, idSucursal)
                     .input("concepto", sql.NVarChar(150), `Venta Factura #${idFactura}`)
                     .input("monto", sql.Decimal(12, 2), efectivo)
                     .input("idFactura", sql.Int, idFactura)
                     .input("idUsuario", sql.Int, registro.idUsuario ?? null)
                     .query(`
-                        INSERT INTO dbo.MovimientosCaja (IdTurno, Tipo, Concepto, Monto, Metodo, IdFactura, IdUsuario)
-                        VALUES (@idTurno, 'Venta', @concepto, @monto, 'Efectivo', @idFactura, @idUsuario)
+                        INSERT INTO dbo.MovimientosCaja (IdTurno, IdSucursal, Tipo, Concepto, Monto, Metodo, IdFactura, IdUsuario)
+                        VALUES (@idTurno, @idSuc, 'Venta', @concepto, @monto, 'Efectivo', @idFactura, @idUsuario)
                     `);
             }
         }

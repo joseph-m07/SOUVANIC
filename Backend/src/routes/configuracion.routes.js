@@ -7,17 +7,21 @@ const {
     actualizarNegocio,
     listarUsuarios,
     crearUsuario,
+    actualizarUsuario,
     cambiarEstadoUsuario,
+    eliminarUsuario,
     descargarRespaldoBd
 } = require("../controllers/configuracion.controller");
 
 const router = express.Router();
 
 router.get("/negocio", verificarToken, obtenerNegocio);
-router.put("/negocio", verificarToken, verificarRol("Administrador"), actualizarNegocio);
-router.get("/usuarios", verificarToken, verificarRol("Administrador"), listarUsuarios);
-router.post("/usuarios", verificarToken, verificarRol("Administrador"), crearUsuario);
-router.patch("/usuarios/:id/estado", verificarToken, verificarRol("Administrador"), cambiarEstadoUsuario);
-router.get("/respaldo", verificarToken, verificarRol("Administrador"), descargarRespaldoBd);
+router.put("/negocio", verificarToken, verificarRol("Duena", "Administrador"), actualizarNegocio);
+router.get("/usuarios", verificarToken, verificarRol("Duena", "Administrador", "AdministradorTienda"), listarUsuarios);
+router.post("/usuarios", verificarToken, verificarRol("Duena", "Administrador", "AdministradorTienda"), crearUsuario);
+router.patch("/usuarios/:id", verificarToken, verificarRol("Duena", "Administrador", "AdministradorTienda"), actualizarUsuario);
+router.patch("/usuarios/:id/estado", verificarToken, verificarRol("Duena", "Administrador", "AdministradorTienda"), cambiarEstadoUsuario);
+router.delete("/usuarios/:id", verificarToken, verificarRol("Duena", "Administrador", "AdministradorTienda"), eliminarUsuario);
+router.get("/respaldo", verificarToken, verificarRol("Duena", "Administrador"), descargarRespaldoBd);
 
 module.exports = router;

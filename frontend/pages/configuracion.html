@@ -9,7 +9,7 @@
         } else {
             try {
                 const u = JSON.parse(sessionStorage.getItem("usuario") || "{}");
-                if (u.rol !== "Administrador") {
+                if (!["Duena", "Encargada", "Administrador"].includes(u.rol)) {
                     window.location.replace("dashboard.html");
                 }
             } catch (_) {
@@ -115,12 +115,33 @@
                         <tr>
                             <th>Nombre</th>
                             <th>Usuario</th>
-                            <th>Rol</th>
+                            <th>Rol / Sucursal</th>
                             <th>Estado</th>
                             <th>Acción</th>
                         </tr>
                     </thead>
                     <tbody id="tbodyUsuarios"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="products-table" style="margin-top:24px;">
+            <div class="module-header-info" style="padding:16px 20px 8px;display:flex;justify-content:space-between;align-items:center;">
+                <h2 style="margin:0;font-size:17px;">Sucursales</h2>
+                <button type="button" id="btnNuevaSucursal" class="btn-primario">
+                    <i class="bi bi-shop"></i> Nueva sucursal
+                </button>
+            </div>
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-moderna">
+                    <thead>
+                        <tr>
+                            <th>Nombre</th>
+                            <th>Ubicación</th>
+                            <th>Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodySucursales"></tbody>
                 </table>
             </div>
         </section>
@@ -168,9 +189,17 @@
 
             <label for="userRol">Rol</label>
             <select id="userRol">
-                <option value="Vendedor">Vendedor</option>
-                <option value="Administrador">Administrador</option>
+                <option value="Vendedor">Cajero / Vendedor (Tienda)</option>
+                <option value="AdministradorTienda">Administrador de tienda</option>
+                <option value="Encargada">Encargada (Administración general)</option>
+                <option value="Duena">Dueña (Administración general)</option>
+                <option value="Administrador">Administrador (Legado)</option>
             </select>
+
+            <div id="wrapUserSucursal">
+                <label for="userSucursal">Sucursal asignada</label>
+                <select id="userSucursal"></select>
+            </div>
 
             <div class="modal-buttons">
                 <button type="button" class="cancel-btn" id="cancelarUsuario">Cancelar</button>
@@ -185,7 +214,7 @@
 <script src="../js/core/notificaciones.js"></script>
 <script src="../js/core/sidebar.js"></script>
 <script src="../js/core/ui-estados.js"></script>
-<script src="../js/modules/configuracion.js"></script>
+<script src="../js/modules/configuracion.js?v=2"></script>
 
 </body>
 </html>

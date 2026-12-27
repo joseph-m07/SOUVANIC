@@ -39,12 +39,15 @@ async function verificarToken(req, res, next) {
             .input("id", sql.Int, idUsuario)
             .query(`
                 SELECT
-                    IdUsuario,
-                    Nombre,
-                    Rol,
-                    Activo
-                FROM Usuarios
-                WHERE IdUsuario = @id
+                    u.IdUsuario,
+                    u.Nombre,
+                    u.Rol,
+                    u.Activo,
+                    u.IdSucursal,
+                    s.Nombre AS SucursalNombre
+                FROM Usuarios u
+                LEFT JOIN Sucursales s ON u.IdSucursal = s.IdSucursal
+                WHERE u.IdUsuario = @id
             `);
 
         if (resultado.recordset.length === 0) {
@@ -64,7 +67,9 @@ async function verificarToken(req, res, next) {
         req.usuario = {
             id: usuarioBD.IdUsuario,
             nombre: usuarioBD.Nombre,
-            rol: usuarioBD.Rol
+            rol: usuarioBD.Rol,
+            idSucursal: usuarioBD.IdSucursal ? Number(usuarioBD.IdSucursal) : null,
+            sucursalNombre: usuarioBD.SucursalNombre || null
         };
 
         next();
@@ -99,7 +104,12 @@ function verificarRol(...rolesPermitidos) {
             });
         }
 
-        if (!rolesPermitidos.includes(req.usuario.rol)) {
+        const rol = req.usuario.rol;
+        const permitido = rolesPermitidos.includes(rol) ||
+            (rol === "Duena" && rolesPermitidos.includes("Administrador")) ||
+            (rol === "Administrador" && rolesPermitidos.includes("Duena"));
+
+        if (!permitido) {
             return res.status(403).json({
                 mensaje: "No tiene permisos para realizar esta acción."
             });

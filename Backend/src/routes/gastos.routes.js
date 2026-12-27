@@ -12,7 +12,7 @@ const {
 const router = express.Router();
 
 router.get("/categorias", verificarToken, listarCategoriasGasto);
-router.post("/categorias", verificarToken, verificarRol("Administrador"), crearCategoriaGasto);
+router.post("/categorias", verificarToken, verificarRol("Duena", "Encargada", "AdministradorTienda", "Administrador"), crearCategoriaGasto);
 router.get("/", verificarToken, listarGastos);
 router.post("/", verificarToken, crearGasto);
 

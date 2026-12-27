@@ -3,6 +3,8 @@
 const { sql, config } = require("../config/database");
 const { responderErrorInterno } = require("../utils/http-error");
 const { neurona } = require("../core/neurona");
+const { resolverSucursalPeticion } = require("../utils/sucursal.util");
+const { ajustarStockSucursal } = require("../utils/inventario-sucursal.util");
 
 function cantidadValida(valor, maxDecimales = 3) {
     if (!Number.isFinite(valor) || valor < 0) return false;
@@ -12,15 +14,35 @@ function cantidadValida(valor, maxDecimales = 3) {
 
 async function listarProductos(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: false });
         const pool = await sql.connect(config);
 
-        const resultado = await pool.request().query(
-            "SELECT * FROM Productos"
-        );
+        if (idSucursal) {
+            const resultado = await pool.request()
+                .input("idSuc", sql.Int, idSucursal)
+                .query(`
+                    SELECT p.CodigoProducto, p.Nombre, p.Categoria, p.Precio,
+                           COALESCE(isuc.Stock, 0) AS Stock, p.Stock AS StockLegado,
+                           p.Descripcion, p.Activo,
+                           COALESCE(isuc.StockMinimo, p.StockMinimo) AS StockMinimo,
+                           p.CodigoBarras, p.Costo, @idSuc AS IdSucursal
+                    FROM dbo.Productos p
+                    LEFT JOIN dbo.InventarioSucursal isuc
+                        ON p.CodigoProducto = isuc.CodigoProducto AND isuc.IdSucursal = @idSuc
+                `);
+            return res.json(resultado.recordset);
+        }
 
+        const resultado = await pool.request().query(`
+            SELECT p.CodigoProducto, p.Nombre, p.Categoria, p.Precio,
+                   COALESCE((SELECT SUM(Stock) FROM dbo.InventarioSucursal isuc WHERE isuc.CodigoProducto = p.CodigoProducto), 0) AS Stock,
+                   p.Stock AS StockLegado, p.Descripcion, p.Activo, p.StockMinimo,
+                   p.CodigoBarras, p.Costo, NULL AS IdSucursal
+            FROM dbo.Productos p
+        `);
         res.json(resultado.recordset);
-
     } catch (error) {
+        if (error && error.status) return res.status(error.status).json({ mensaje: error.message });
         return responderErrorInterno(res, "Error al consultar los productos", error);
     }
 }

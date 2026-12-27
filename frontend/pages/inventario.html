@@ -105,6 +105,15 @@
             <div class="module-header-acciones">
                 <button
                     type="button"
+                    class="btn-secundario"
+                    id="btnAbrirCargaInicial"
+                >
+                    <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+                    Carga inicial
+                </button>
+
+                <button
+                    type="button"
                     class="btn-primario"
                     id="btnAbrirMovimientoInventario"
                 >
@@ -831,6 +840,48 @@ if (!esAdministrador()) {
                 <button type="submit" class="save-btn">Guardar lote</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- MODAL CARGA INICIAL POR SUCURSAL -->
+<div class="modal" id="modalCargaInicial">
+    <div class="modal-content" role="dialog" aria-modal="true" style="max-width:640px;">
+        <button type="button" class="close-modal" id="cerrarModalCargaInicial" aria-label="Cerrar">×</button>
+        <h2>Carga inicial de inventario por sucursal</h2>
+        <p style="font-size:13px;color:var(--color-texto-secundario);margin-bottom:12px;">
+            Registrá las existencias reales de cada tienda. Una vez confirmada una línea, no se puede duplicar.
+        </p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div>
+                <label for="ciSucursal">Sucursal</label>
+                <select id="ciSucursal" required></select>
+            </div>
+            <div>
+                <label for="ciObservaciones">Observaciones</label>
+                <input type="text" id="ciObservaciones" maxlength="255" placeholder="Ej. Conteo físico inicial">
+            </div>
+            <div>
+                <label for="ciProducto">Producto</label>
+                <select id="ciProducto"></select>
+            </div>
+            <div>
+                <label for="ciVariante">Variante (si aplica)</label>
+                <select id="ciVariante"><option value="">Sin variante / General</option></select>
+            </div>
+            <div>
+                <label for="ciCantidad">Cantidad inicial</label>
+                <input type="number" id="ciCantidad" step="0.001" min="0" value="0">
+            </div>
+            <div style="display:flex;align-items:end;">
+                <button type="button" id="btnAgregarItemCI" class="btn-secundario" style="width:100%;">Agregar a revisión</button>
+            </div>
+        </div>
+        <h3 style="margin:14px 0 6px;font-size:14px;">Revisar antes de confirmar</h3>
+        <div id="listaRevisionCI" style="max-height:170px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin-bottom:12px;"></div>
+        <div class="modal-buttons">
+            <button type="button" class="cancel-btn" id="cancelarModalCI">Cancelar</button>
+            <button type="button" class="save-btn" id="btnConfirmarCI">Confirmar carga inicial</button>
+        </div>
     </div>
 </div>
 </body>

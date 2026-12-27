@@ -2,6 +2,7 @@
 
 const { sql, config, isSqlite } = require("../config/database");
 const { responderErrorInterno } = require("../utils/http-error");
+const { resolverSucursalPeticion } = require("../utils/sucursal.util");
 const { neurona } = require("../core/neurona");
 
 function redondear(valor) {
@@ -50,10 +51,19 @@ async function crearCategoriaGasto(req, res) {
 
 async function listarGastos(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: false });
         const pool = await sql.connect(config);
-        const resGastos = await pool.request().query(`
+        const reqSql = pool.request();
+        let filtro = "";
+        if (idSucursal) {
+            reqSql.input("idSuc", sql.Int, idSucursal);
+            filtro = "WHERE g.IdSucursal = @idSuc";
+        }
+        const resGastos = await reqSql.query(`
             SELECT
                 g.IdGasto,
+                g.IdSucursal,
+                COALESCE(s.Nombre, 'Sin asignar (Histórico)') AS SucursalNombre,
                 g.IdCategoriaGasto,
                 g.CategoriaNombre,
                 g.Concepto,
@@ -66,16 +76,20 @@ async function listarGastos(req, res) {
                 g.Observaciones
             FROM dbo.Gastos g
             LEFT JOIN dbo.Clientes e ON g.IdEmpleado = e.IdCliente
+            LEFT JOIN dbo.Sucursales s ON g.IdSucursal = s.IdSucursal
+            ${filtro}
             ORDER BY g.IdGasto DESC
         `);
         res.json(resGastos.recordset || []);
     } catch (error) {
+        if (error && error.status) return res.status(error.status).json({ mensaje: error.message });
         return responderErrorInterno(res, "No se pudieron obtener los gastos", error);
     }
 }
 
 async function crearGasto(req, res) {
     try {
+        const idSucursal = await resolverSucursalPeticion(req, { requerirConcreta: true });
         const idCategoriaGasto = req.body?.idCategoriaGasto ? Number(req.body.idCategoriaGasto) : null;
         let categoriaNombre = typeof req.body?.categoriaNombre === "string" ? req.body.categoriaNombre.trim() : "";
         const concepto = typeof req.body?.concepto === "string" ? req.body.concepto.trim() : "";
@@ -107,12 +121,16 @@ async function crearGasto(req, res) {
 
         let idTurnoActivo = null;
         if (desdeCaja) {
-            const resTurno = await pool.request().query(`
-                SELECT TOP 1 IdTurno FROM dbo.TurnosCaja WHERE Estado = 'Abierto' ORDER BY IdTurno DESC
-            `);
+            const resTurno = await pool.request()
+                .input("idSuc", sql.Int, idSucursal)
+                .query(`
+                    SELECT TOP 1 IdTurno FROM dbo.TurnosCaja
+                    WHERE Estado = 'Abierto' AND IdSucursal = @idSuc
+                    ORDER BY IdTurno DESC
+                `);
             if (resTurno.recordset.length === 0) {
                 return res.status(409).json({
-                    mensaje: "No hay turno de caja abierto para descontar este gasto en efectivo."
+                    mensaje: "No hay turno de caja abierto en esta sucursal para descontar este gasto en efectivo."
                 });
             }
             idTurnoActivo = resTurno.recordset[0].IdTurno;
@@ -120,17 +138,18 @@ async function crearGasto(req, res) {
 
         const qInsert = isSqlite
             ? `
-                INSERT INTO Gastos (IdCategoriaGasto, CategoriaNombre, Concepto, Monto, Metodo, DesdeCaja, IdEmpleado, Observaciones, IdUsuario)
-                VALUES (@idCat, @catNombre, @concepto, @monto, @metodo, @desdeCaja, @idEmp, @obs, @idUsuario)
-                RETURNING IdGasto, CategoriaNombre, Concepto, Monto, Metodo, DesdeCaja, Fecha
+                INSERT INTO Gastos (IdSucursal, IdCategoriaGasto, CategoriaNombre, Concepto, Monto, Metodo, DesdeCaja, IdEmpleado, Observaciones, IdUsuario)
+                VALUES (@idSuc, @idCat, @catNombre, @concepto, @monto, @metodo, @desdeCaja, @idEmp, @obs, @idUsuario)
+                RETURNING IdGasto, IdSucursal, CategoriaNombre, Concepto, Monto, Metodo, DesdeCaja, Fecha
             `
             : `
-                INSERT INTO dbo.Gastos (IdCategoriaGasto, CategoriaNombre, Concepto, Monto, Metodo, DesdeCaja, IdEmpleado, Observaciones, IdUsuario)
-                OUTPUT INSERTED.IdGasto, INSERTED.CategoriaNombre, INSERTED.Concepto, INSERTED.Monto, INSERTED.Metodo, INSERTED.DesdeCaja, INSERTED.Fecha
-                VALUES (@idCat, @catNombre, @concepto, @monto, @metodo, @desdeCaja, @idEmp, @obs, @idUsuario)
+                INSERT INTO dbo.Gastos (IdSucursal, IdCategoriaGasto, CategoriaNombre, Concepto, Monto, Metodo, DesdeCaja, IdEmpleado, Observaciones, IdUsuario)
+                OUTPUT INSERTED.IdGasto, INSERTED.IdSucursal, INSERTED.CategoriaNombre, INSERTED.Concepto, INSERTED.Monto, INSERTED.Metodo, INSERTED.DesdeCaja, INSERTED.Fecha
+                VALUES (@idSuc, @idCat, @catNombre, @concepto, @monto, @metodo, @desdeCaja, @idEmp, @obs, @idUsuario)
             `;
 
         const ins = await pool.request()
+            .input("idSuc", sql.Int, idSucursal)
             .input("idCat", sql.Int, idCategoriaGasto)
             .input("catNombre", sql.NVarChar(100), categoriaNombre)
             .input("concepto", sql.NVarChar(150), concepto)
@@ -147,13 +166,14 @@ async function crearGasto(req, res) {
         if (desdeCaja && idTurnoActivo) {
             await pool.request()
                 .input("idTurno", sql.Int, idTurnoActivo)
+                .input("idSuc", sql.Int, idSucursal)
                 .input("concepto", sql.NVarChar(150), `Gasto (${categoriaNombre}): ${concepto}`.slice(0, 150))
                 .input("monto", sql.Decimal(12, 2), monto)
                 .input("idUsuario", sql.Int, req.usuario.id)
                 .input("obs", sql.NVarChar(255), observaciones || null)
                 .query(`
-                    INSERT INTO dbo.MovimientosCaja (IdTurno, Tipo, Concepto, Monto, Metodo, IdUsuario, Observaciones)
-                    VALUES (@idTurno, 'Egreso', @concepto, @monto, 'Efectivo', @idUsuario, @obs)
+                    INSERT INTO dbo.MovimientosCaja (IdTurno, IdSucursal, Tipo, Concepto, Monto, Metodo, IdUsuario, Observaciones)
+                    VALUES (@idTurno, @idSuc, 'Egreso', @concepto, @monto, 'Efectivo', @idUsuario, @obs)
                 `);
         }
 

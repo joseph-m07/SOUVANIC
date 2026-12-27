@@ -2814,3 +2814,166 @@ document.getElementById("formNuevoLote")?.addEventListener("submit", async e => 
         SouvanicUI.notificar(err.message, "error");
     }
 });
+
+// ==========================================
+// CARGA INICIAL POR SUCURSAL
+// ==========================================
+
+(() => {
+    const btnAbrirCI = document.getElementById("btnAbrirCargaInicial");
+    if (btnAbrirCI && typeof esAdministrador === "function" && !esAdministrador()) {
+        btnAbrirCI.hidden = true;
+        return;
+    }
+
+    const modalCI = document.getElementById("modalCargaInicial");
+    const selSucCI = document.getElementById("ciSucursal");
+    const selProdCI = document.getElementById("ciProducto");
+    const selVarCI = document.getElementById("ciVariante");
+    const inpCantCI = document.getElementById("ciCantidad");
+    const listaRevCI = document.getElementById("listaRevisionCI");
+    let itemsCI = [];
+
+    async function cargarVariantesCI(codigo) {
+        if (!selVarCI) return;
+        selVarCI.innerHTML = '<option value="">Sin variante / General</option>';
+        if (!codigo) return;
+        try {
+            const r = await fetchAutenticado(`/catalogo/variantes/${encodeURIComponent(codigo)}`);
+            if (!r.ok) return;
+            const vars = await r.json();
+            (Array.isArray(vars) ? vars : []).forEach(v => {
+                const o = document.createElement("option");
+                o.value = String(v.IdVariante);
+                o.textContent = [v.Talla ? `Talla ${v.Talla}` : "", v.Color || "", v.SKU ? `(${v.SKU})` : ""].filter(Boolean).join(" · ");
+                selVarCI.appendChild(o);
+            });
+        } catch (_) {}
+    }
+
+    async function abrirModalCI() {
+        itemsCI = [];
+        renderRevisionCI();
+        const [rSuc, rProd] = await Promise.all([
+            fetchAutenticado("/sucursales"),
+            fetchAutenticado("/productos")
+        ]);
+        if (rSuc.ok && selSucCI) {
+            const sucs = (await rSuc.json()).filter(s => s.Activa);
+            selSucCI.innerHTML = "";
+            sucs.forEach(s => {
+                const o = document.createElement("option");
+                o.value = String(s.IdSucursal);
+                o.textContent = s.Ubicacion ? `${s.Nombre} (${s.Ubicacion})` : s.Nombre;
+                selSucCI.appendChild(o);
+            });
+            const act = typeof obtenerSucursalActiva === "function" ? obtenerSucursalActiva() : null;
+            if (act && act.id && act.id !== "todas") {
+                selSucCI.value = String(act.id);
+            }
+            selSucCI.disabled = !(typeof esUsuarioGlobal === "function" && esUsuarioGlobal());
+        }
+        if (rProd.ok && selProdCI) {
+            const prods = (await rProd.json()).filter(p => p.Activo);
+            selProdCI.innerHTML = "";
+            prods.forEach(p => {
+                const o = document.createElement("option");
+                o.value = p.CodigoProducto;
+                o.textContent = `${p.Nombre} (${p.CodigoProducto})`;
+                selProdCI.appendChild(o);
+            });
+            if (selProdCI.value) await cargarVariantesCI(selProdCI.value);
+        }
+        modalCI?.classList.add("active");
+    }
+
+    function renderRevisionCI() {
+        if (!listaRevCI) return;
+        if (itemsCI.length === 0) {
+            listaRevCI.innerHTML = '<span style="font-size:12.5px;color:#64748b;">Aún no agregaste productos a la revisión.</span>';
+            return;
+        }
+        listaRevCI.innerHTML = "";
+        itemsCI.forEach((it, idx) => {
+            const row = document.createElement("div");
+            row.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:5px 6px;border-bottom:1px solid #f1f5f9;font-size:13px;";
+            row.innerHTML = `<span><strong>${String(it.productoTexto).replace(/</g, "&lt;")}</strong>${it.varianteTexto ? ` · ${String(it.varianteTexto).replace(/</g, "&lt;")}` : ""} — Cant: <strong>${it.cantidad}</strong></span>`;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-icono-factura";
+            btn.title = "Quitar";
+            btn.innerHTML = '<i class="bi bi-trash"></i>';
+            btn.addEventListener("click", () => {
+                itemsCI.splice(idx, 1);
+                renderRevisionCI();
+            });
+            row.appendChild(btn);
+            listaRevCI.appendChild(row);
+        });
+    }
+
+    selProdCI?.addEventListener("change", () => cargarVariantesCI(selProdCI.value));
+    btnAbrirCI?.addEventListener("click", abrirModalCI);
+    document.getElementById("cerrarModalCargaInicial")?.addEventListener("click", () => modalCI?.classList.remove("active"));
+    document.getElementById("cancelarModalCI")?.addEventListener("click", () => modalCI?.classList.remove("active"));
+
+    document.getElementById("btnAgregarItemCI")?.addEventListener("click", () => {
+        const codigoProducto = selProdCI?.value || "";
+        const idVariante = selVarCI?.value ? Number(selVarCI.value) : null;
+        const cantidad = Number(inpCantCI?.value);
+        if (!codigoProducto || !Number.isFinite(cantidad) || cantidad < 0) {
+            return SouvanicUI.notificar("Indicá producto y una cantidad inicial válida (>= 0).", "warning");
+        }
+        if (itemsCI.some(x => x.codigoProducto === codigoProducto && (x.idVariante || null) === idVariante)) {
+            return SouvanicUI.notificar("Ese producto/variante ya está en la lista de revisión.", "warning");
+        }
+        itemsCI.push({
+            codigoProducto,
+            idVariante,
+            productoTexto: selProdCI.options[selProdCI.selectedIndex]?.textContent || codigoProducto,
+            varianteTexto: idVariante ? (selVarCI.options[selVarCI.selectedIndex]?.textContent || "") : "",
+            cantidad
+        });
+        renderRevisionCI();
+    });
+
+    document.getElementById("btnConfirmarCI")?.addEventListener("click", async () => {
+        if (itemsCI.length === 0) {
+            return SouvanicUI.notificar("Agregá al menos un producto antes de confirmar.", "warning");
+        }
+        const idSucursal = Number(selSucCI?.value);
+        if (!Number.isInteger(idSucursal) || idSucursal <= 0) {
+            return SouvanicUI.notificar("Seleccioná una sucursal válida.", "warning");
+        }
+        const btn = document.getElementById("btnConfirmarCI");
+        btn.disabled = true;
+        try {
+            const res = await fetchAutenticado("/inventario/carga-inicial", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Sucursal-Id": String(idSucursal)
+                },
+                body: JSON.stringify({
+                    idSucursal,
+                    observaciones: document.getElementById("ciObservaciones")?.value.trim() || "",
+                    items: itemsCI.map(x => ({
+                        codigoProducto: x.codigoProducto,
+                        idVariante: x.idVariante,
+                        cantidad: x.cantidad
+                    }))
+                })
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(d.mensaje || "No se pudo confirmar la carga inicial.");
+            SouvanicUI.notificar(d.mensaje, "success");
+            modalCI?.classList.remove("active");
+            await cargarProductosInventario();
+            await cargarHistorialInventario();
+        } catch (err) {
+            SouvanicUI.notificar(err.message, "warning", { persistente: true });
+        } finally {
+            btn.disabled = false;
+        }
+    });
+})();

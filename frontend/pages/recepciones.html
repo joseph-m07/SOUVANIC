@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <script>
+        const token = sessionStorage.getItem("token");
+        if (!token) {
+            window.location.replace("index.html");
+        } else {
+            try {
+                const u = JSON.parse(sessionStorage.getItem("usuario") || "{}");
+                if (!["Duena", "Encargada", "AdministradorTienda", "Administrador"].includes(u.rol)) {
+                    window.location.replace("dashboard.html");
+                }
+            } catch (_) {
+                window.location.replace("index.html");
+            }
+        }
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Recepción de Mercancía | SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <img src="../assets/Logo.png" alt="Logotipo Nicaragua Souvenir">
+            <h2>SOUVANIC</h2>
+        </div>
+
+        <nav>
+            <a href="dashboard.html"><i class="bi bi-speedometer2"></i> Dashboard</a>
+            <a href="productos.html"><i class="bi bi-box-seam"></i> Productos</a>
+            <a href="clientes.html"><i class="bi bi-people"></i> Socios</a>
+            <a href="facturas.html"><i class="bi bi-file-earmark-plus"></i> Nueva Factura</a>
+            <a href="historial-facturas.html"><i class="bi bi-receipt"></i> Facturas</a>
+            <a href="inventario.html"><i class="bi bi-boxes"></i> Inventario</a>
+            <div class="sidebar-bottom"></div>
+        </nav>
+
+        <div class="decoracion-momotombo" aria-hidden="true">
+            <svg viewBox="0 0 250 120" xmlns="http://www.w3.org/2000/svg">
+                <path d="M 0 120 L 20 108 L 45 100 L 65 88 L 83 72 L 101 51 L 115 31 L 125 20 L 136 32 L 151 53 L 169 75 L 190 91 L 215 103 L 250 115 L 250 120 Z" fill="currentColor"/>
+            </svg>
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <div class="module-header">
+            <div class="module-header-info">
+                <h1>Recepción y Distribución de Mercancía</h1>
+                <p>Registrá entregas por Encargada (para distribuir entre sucursales) o entregas directas del proveedor a una tienda.</p>
+            </div>
+            <div class="module-header-acciones">
+                <button type="button" id="btnNuevaRecepcion" class="btn-primario">
+                    <i class="bi bi-box-arrow-in-down" aria-hidden="true"></i> Nueva recepción
+                </button>
+            </div>
+        </div>
+
+        <div class="products-tools">
+            <input type="search" id="buscarRecepcion" placeholder="Buscar por proveedor, documento o número..." aria-label="Buscar recepción">
+        </div>
+
+        <section class="products-table">
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-moderna tabla-socios-lista">
+                    <thead>
+                        <tr>
+                            <th>Recepción</th>
+                            <th>Modalidad</th>
+                            <th>Proveedor</th>
+                            <th>Destino / Recibe</th>
+                            <th>Total</th>
+                            <th>Estado</th>
+                            <th class="col-chevron"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyRecepciones">
+                        <tr><td colspan="7" class="celda-estado">Cargando recepciones...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+</div>
+
+<!-- MODAL NUEVA RECEPCIÓN -->
+<div class="modal" id="modalNuevaRecepcion">
+    <div class="modal-content" style="max-width:660px;" role="dialog" aria-modal="true">
+        <button type="button" class="close-modal" id="cerrarModalRecepcion" aria-label="Cerrar">×</button>
+        <h2>Registrar recepción de mercancía</h2>
+        <form id="formNuevaRecepcion">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div>
+                    <label for="recModalidad">Modalidad</label>
+                    <select id="recModalidad" required>
+                        <option value="Encargada">Recepción por Encargada (Pendiente de distribución)</option>
+                        <option value="Directa">Entrega directa del proveedor a tienda</option>
+                    </select>
+                </div>
+                <div id="wrapRecSucursalDestino" hidden>
+                    <label for="recSucursalDestino">Sucursal destinataria</label>
+                    <select id="recSucursalDestino"></select>
+                </div>
+                <div>
+                    <label for="recProveedor">Proveedor</label>
+                    <select id="recProveedor" required></select>
+                </div>
+                <div>
+                    <label for="recDocumento">N° Documento / Factura</label>
+                    <input type="text" id="recDocumento" maxlength="60" placeholder="Opcional">
+                </div>
+                <div>
+                    <label for="recNombreRecibe">Persona que recibe</label>
+                    <input type="text" id="recNombreRecibe" maxlength="100" required>
+                </div>
+                <div>
+                    <label for="recObservaciones">Observaciones</label>
+                    <input type="text" id="recObservaciones" maxlength="255">
+                </div>
+            </div>
+
+            <h3 style="margin:14px 0 8px;font-size:14px;">Productos recibidos</h3>
+            <div style="display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;align-items:end;margin-bottom:10px;">
+                <div>
+                    <label for="recItemProducto">Producto</label>
+                    <select id="recItemProducto"></select>
+                </div>
+                <div>
+                    <label for="recItemCantidad">Cantidad</label>
+                    <input type="number" id="recItemCantidad" step="0.001" min="0.001" value="1">
+                </div>
+                <div>
+                    <label for="recItemCosto">Costo unit. (C$)</label>
+                    <input type="number" id="recItemCosto" step="0.01" min="0" value="0">
+                </div>
+                <button type="button" id="btnAgregarItemRec" class="btn-secundario">Agregar</button>
+            </div>
+
+            <div id="listaItemsRecepcion" style="max-height:170px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin-bottom:12px;"></div>
+
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarModalRecepcion">Cancelar</button>
+                <button type="submit" class="save-btn">Guardar recepción</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL DETALLE Y DISTRIBUCIÓN -->
+<div class="modal" id="modalDetalleRecepcion">
+    <div class="modal-content socio-opciones-modal" style="max-width:680px;" role="dialog" aria-modal="true">
+        <button type="button" class="close-modal" id="cerrarModalDetRecepcion" aria-label="Cerrar">×</button>
+        <h2 id="detRecTitulo">Recepción #</h2>
+        <p id="detRecMeta" style="font-size:13px;color:var(--color-texto-secundario);margin-bottom:12px;"></p>
+        <div id="detRecContenido" style="max-height:360px;overflow-y:auto;"></div>
+        <div id="detRecAcciones" style="margin-top:14px;"></div>
+    </div>
+</div>
+
+<script src="../js/core/neurona.js"></script>
+<script src="../js/core/auth.js"></script>
+<script src="../js/core/notificaciones.js"></script>
+<script src="../js/core/sidebar.js"></script>
+<script src="../js/modules/recepciones.js"></script>
+
+</body>
+</html>
