@@ -69,6 +69,7 @@ const totalPagadoFactura = document.getElementById("totalPagadoFactura");
 const saldoFactura = document.getElementById("saldoFactura");
 const vueltoFactura = document.getElementById("vueltoFactura");
 const estadoPagoFactura = document.getElementById("estadoPagoFactura");
+const pagoVistaPrevia = document.getElementById("pagoVistaPrevia");
 
 const guardarFactura = document.getElementById("guardarFactura");
 const guardarEImprimirFactura = document.getElementById("guardarEImprimirFactura");
@@ -128,6 +129,7 @@ const cancelarAnulacionFactura = document.getElementById("cancelarAnulacionFactu
 const METODOS_PAGO_UI = ["Efectivo", "Tarjeta", "Transferencia"];
 const BANCOS_TARJETA_UI = ["BAC", "LAFISE", "BANPRO"];
 const FACTURAS_POR_PAGINA = 10;
+const CLIENTE_CONSUMIDOR_FINAL = "CONSUMIDOR-FINAL";
 
 let productosDisponibles = [];
 let clientesFacturacion = [];
@@ -144,6 +146,18 @@ let cargandoHistorial = false;
 let anulandoFactura = false;
 let temporizadorBusquedaCliente = null;
 let temporizadorBusquedaProducto = null;
+let cajaAbiertaFacturacion = false;
+let zonasDeliveryFacturacion = [];
+let repartidoresDeliveryFacturacion = [];
+
+const avisoCajaCerrada = document.getElementById("avisoCajaCerrada");
+const esDeliveryFactura = document.getElementById("esDeliveryFactura");
+const panelDeliveryFactura = document.getElementById("panelDeliveryFactura");
+const deliveryZona = document.getElementById("deliveryZona");
+const deliveryRepartidor = document.getElementById("deliveryRepartidor");
+const deliveryDireccion = document.getElementById("deliveryDireccion");
+const deliveryReferencia = document.getElementById("deliveryReferencia");
+const deliveryCOD = document.getElementById("deliveryCOD");
 
 // ========================================
 // UTILIDADES
@@ -151,6 +165,17 @@ let temporizadorBusquedaProducto = null;
 
 function redondearMoneda(valor) {
     return Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
+}
+
+function cantidadPosValida(valor) {
+    if (!Number.isFinite(valor) || valor <= 0) return false;
+    return Math.abs(valor * 1000 - Math.round(valor * 1000)) < 1e-6;
+}
+
+function formatearCantidad(valor) {
+    const numero = Number(valor);
+    if (!Number.isFinite(numero)) return "0";
+    return numero.toLocaleString("es-NI", { maximumFractionDigits: 3 });
 }
 
 function formatearMoneda(valor) {
@@ -229,8 +254,10 @@ function crearBadgeEstado(estado) {
 }
 
 function buscarProductoPorCodigo(codigo) {
+    const clave = String(codigo);
     return productosDisponibles.find(producto =>
-        String(producto.CodigoProducto) === String(codigo)
+        String(producto.CodigoProducto) === clave ||
+        (producto.CodigoBarras && String(producto.CodigoBarras) === clave)
     ) || null;
 }
 
@@ -289,6 +316,15 @@ function resolverProducto(texto) {
         return porCodigo;
     }
 
+    const porBarras = productosDisponibles.find(producto =>
+        producto.CodigoBarras &&
+        normalizarTexto(producto.CodigoBarras) === consulta
+    );
+
+    if (porBarras) {
+        return porBarras;
+    }
+
     const porNombre = productosDisponibles.filter(producto =>
         normalizarTexto(producto.Nombre) === consulta
     );
@@ -299,7 +335,8 @@ function resolverProducto(texto) {
 
     const coincidencias = productosDisponibles.filter(producto =>
         normalizarTexto(producto.Nombre).includes(consulta) ||
-        normalizarTexto(producto.CodigoProducto).includes(consulta)
+        normalizarTexto(producto.CodigoProducto).includes(consulta) ||
+        normalizarTexto(producto.CodigoBarras).includes(consulta)
     );
 
     return coincidencias.length === 1 ? coincidencias[0] : null;
@@ -342,6 +379,26 @@ function aplicarFiltroClientes(idSeleccionado = null) {
     facturaCliente.value = existe ? seleccion : "";
 }
 
+function seleccionarConsumidorFinalSiDisponible() {
+    if (facturaCliente.value) return;
+
+    const existe = clientesFacturacion.some(cliente =>
+        String(cliente.IdCliente) === CLIENTE_CONSUMIDOR_FINAL
+    );
+
+    if (!existe) return;
+
+    const opcion = Array.from(facturaCliente.options).find(opt =>
+        opt.value === CLIENTE_CONSUMIDOR_FINAL
+    );
+
+    if (opcion) {
+        facturaCliente.value = CLIENTE_CONSUMIDOR_FINAL;
+    } else {
+        aplicarFiltroClientes(CLIENTE_CONSUMIDOR_FINAL);
+    }
+}
+
 async function cargarClientes(idSeleccionado = null) {
     try {
         const respuesta = await fetchAutenticado("/clientes");
@@ -354,6 +411,7 @@ async function cargarClientes(idSeleccionado = null) {
 
         clientesFacturacion = Array.isArray(datos) ? datos : [];
         aplicarFiltroClientes(idSeleccionado);
+        seleccionarConsumidorFinalSiDisponible();
 
     } catch (error) {
         console.error("Error al cargar clientes:", error);
@@ -375,7 +433,7 @@ function abrirClienteRapido() {
     formClienteRapido.hidden = false;
     btnClienteRapido.setAttribute("aria-expanded", "true");
     mostrarErrorClienteRapido("");
-    nuevoClienteId.focus();
+    nuevoClienteNombre.focus();
 }
 
 function cerrarClienteRapido() {
@@ -401,16 +459,13 @@ formClienteRapido?.addEventListener("submit", async function(event) {
 
     if (registrandoFactura || guardandoClienteRapido) return;
 
-    const id = nuevoClienteId.value.trim();
     const nombre = nuevoClienteNombre.value.trim();
     const telefono = nuevoClienteTelefono.value.trim();
     const correo = nuevoClienteCorreo.value.trim();
     const direccion = nuevoClienteDireccion.value.trim();
 
     const camposObligatorios = [
-        { valor: id, input: nuevoClienteId, nombre: "ID del cliente" },
-        { valor: nombre, input: nuevoClienteNombre, nombre: "nombre" },
-        { valor: telefono, input: nuevoClienteTelefono, nombre: "teléfono" }
+        { valor: nombre, input: nuevoClienteNombre, nombre: "nombre" }
     ];
 
     const faltante = camposObligatorios.find(campo => !campo.valor);
@@ -422,7 +477,6 @@ formClienteRapido?.addEventListener("submit", async function(event) {
     }
 
     if (
-        id.length > 29 ||
         nombre.length > 100 ||
         telefono.length > 20 ||
         (correo && correo.length > 100) ||
@@ -438,16 +492,6 @@ formClienteRapido?.addEventListener("submit", async function(event) {
         return;
     }
 
-    const duplicado = clientesFacturacion.some(cliente =>
-        normalizarTexto(cliente.IdCliente) === normalizarTexto(id)
-    );
-
-    if (duplicado) {
-        mostrarErrorClienteRapido("Ya existe un cliente con ese ID.");
-        nuevoClienteId.focus();
-        return;
-    }
-
     guardandoClienteRapido = true;
     btnGuardarClienteRapido.disabled = true;
     btnClienteRapido.disabled = true;
@@ -459,7 +503,6 @@ formClienteRapido?.addEventListener("submit", async function(event) {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
-                id,
                 name: nombre,
                 phone: telefono,
                 email: correo,
@@ -479,8 +522,9 @@ formClienteRapido?.addEventListener("submit", async function(event) {
             throw new Error(datos.mensaje || "No se pudo registrar el cliente.");
         }
 
+        const idGenerado = datos.idCliente || datos.cliente?.IdCliente || null;
         facturaClienteBusqueda.value = "";
-        await cargarClientes(id);
+        await cargarClientes(idGenerado);
         cerrarClienteRapido();
 
         SouvanicUI.notificar(
@@ -765,6 +809,7 @@ function mostrarInfoProducto(producto) {
 
     const datos = [
         ["Código", producto.CodigoProducto],
+        ["Código de barras", producto.CodigoBarras || "Sin código"],
         ["Categoría", producto.Categoria || "Sin categoría"],
         ["Precio", `C$ ${formatearMoneda(producto.Precio)}`],
         ["Stock disponible", `${producto.Stock} unidades`],
@@ -814,7 +859,71 @@ document.addEventListener("click", function(event) {
     }
 });
 
-function agregarProducto() {
+const variantesCachePOS = new Map();
+
+async function obtenerVariantesProductoPOS(codigoProducto) {
+    if (variantesCachePOS.has(codigoProducto)) {
+        return variantesCachePOS.get(codigoProducto);
+    }
+    try {
+        const res = await fetchAutenticado(`/catalogo/variantes/${encodeURIComponent(codigoProducto)}`);
+        if (!res.ok) return [];
+        const data = await res.json();
+        const lista = Array.isArray(data) ? data : [];
+        variantesCachePOS.set(codigoProducto, lista);
+        return lista;
+    } catch {
+        return [];
+    }
+}
+
+function seleccionarVarianteModalPOS(producto, variantes) {
+    return new Promise(resolve => {
+        const modal = document.createElement("div");
+        modal.className = "modal active";
+        modal.style.zIndex = "3000";
+
+        const card = document.createElement("div");
+        card.className = "modal-content";
+        card.style.maxWidth = "440px";
+        card.innerHTML = `
+            <button type="button" class="close-modal" aria-label="Cerrar">×</button>
+            <h2>Seleccionar variante</h2>
+            <p style="font-size:13px;color:var(--color-texto-secundario);margin-bottom:10px;">
+                ${producto.Nombre} · Elegí talla o color antes de agregar al carrito.
+            </p>
+            <div id="listaVarModalPOS" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;"></div>
+        `;
+        modal.appendChild(card);
+        document.body.appendChild(modal);
+
+        const cerrar = (val) => {
+            modal.remove();
+            resolve(val);
+        };
+
+        card.querySelector(".close-modal").addEventListener("click", () => cerrar(null));
+        modal.addEventListener("click", e => {
+            if (e.target === modal) cerrar(null);
+        });
+
+        const lista = card.querySelector("#listaVarModalPOS");
+        variantes.forEach(v => {
+            const stockVar = Number(v.Stock || 0);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-secundario";
+            btn.disabled = stockVar <= 0;
+            btn.style.cssText = "display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:10px 12px;";
+            const etiqueta = [v.Talla ? `Talla ${v.Talla}` : "", v.Color || "", v.SKU ? `SKU: ${v.SKU}` : ""].filter(Boolean).join(" · ");
+            btn.innerHTML = `<span>${etiqueta || "Variante"}</span><strong>Disp: ${stockVar}</strong>`;
+            btn.addEventListener("click", () => cerrar(v));
+            lista.appendChild(btn);
+        });
+    });
+}
+
+async function agregarProducto() {
 
     if (registrandoFactura) return;
 
@@ -844,20 +953,39 @@ function agregarProducto() {
         return;
     }
 
-    if (!Number.isInteger(cantidad) || cantidad <= 0) {
-        SouvanicUI.notificar("Ingresá una cantidad válida mayor que cero.", "warning");
+    if (!cantidadPosValida(cantidad)) {
+        SouvanicUI.notificar(
+            "Ingresá una cantidad válida mayor que cero (máximo 3 decimales).",
+            "warning"
+        );
         facturaCantidad?.focus();
         return;
     }
 
-    const existente = detalleFactura.find(item => item.codigo === producto.CodigoProducto);
+    let varianteSel = null;
+    const variantes = await obtenerVariantesProductoPOS(producto.CodigoProducto);
+    if (variantes.length > 0) {
+        varianteSel = await seleccionarVarianteModalPOS(producto, variantes);
+        if (!varianteSel) return;
+    }
+
+    const idVariante = varianteSel ? Number(varianteSel.IdVariante) : null;
+    const varianteTexto = varianteSel
+        ? [varianteSel.Talla ? `Talla ${varianteSel.Talla}` : "", varianteSel.Color || ""].filter(Boolean).join(" / ")
+        : "";
+
+    const existente = detalleFactura.find(
+        item => item.codigo === producto.CodigoProducto && (item.idVariante || null) === idVariante
+    );
     const cantidadEnFactura = existente ? existente.cantidad : 0;
     const cantidadTotal = cantidad + cantidadEnFactura;
-    const stockDisponible = Number(producto.Stock) || 0;
+    const stockDisponible = varianteSel
+        ? Number(varianteSel.Stock || 0)
+        : (Number(producto.Stock) || 0);
 
     if (cantidadTotal > stockDisponible) {
         SouvanicUI.notificar(
-            `Stock insuficiente de ${producto.Nombre}. ` +
+            `Stock insuficiente de ${producto.Nombre}${varianteTexto ? ` (${varianteTexto})` : ""}. ` +
             `Stock disponible: ${stockDisponible}. ` +
             `Ya agregado: ${cantidadEnFactura}. ` +
             `Podés agregar como máximo: ${Math.max(0, stockDisponible - cantidadEnFactura)} unidades.`,
@@ -872,6 +1000,8 @@ function agregarProducto() {
     } else {
         detalleFactura.push({
             codigo: producto.CodigoProducto,
+            idVariante,
+            varianteTexto,
             nombre: producto.Nombre,
             categoria: producto.Categoria,
             precio: Number(producto.Precio),
@@ -881,6 +1011,7 @@ function agregarProducto() {
     }
 
     mostrarDetalleFactura();
+    renderizarCatalogoPOS();
 
     facturaProductoBusqueda.value = "";
     if (btnLimpiarBusquedaProducto) {
@@ -956,8 +1087,8 @@ function crearEntradaTabla(tipo, valor) {
     entrada.className = "entrada-tabla";
 
     if (tipo === "cantidad") {
-        entrada.min = "1";
-        entrada.step = "1";
+        entrada.min = "0.001";
+        entrada.step = "0.001";
         entrada.dataset.campo = "cantidad";
         entrada.setAttribute("aria-label", "Cantidad");
     } else {
@@ -1004,7 +1135,9 @@ function mostrarDetalleFactura() {
         celdaCodigo.textContent = item.codigo;
 
         const celdaNombre = document.createElement("td");
-        celdaNombre.textContent = item.nombre;
+        celdaNombre.textContent = item.varianteTexto
+            ? `${item.nombre} (${item.varianteTexto})`
+            : item.nombre;
 
         const celdaCantidad = document.createElement("td");
         const entradaCantidad = crearEntradaTabla("cantidad", item.cantidad);
@@ -1153,9 +1286,9 @@ detalleFacturaBody?.addEventListener("change", function(event) {
         const cantidad = Number(entrada.value);
         const producto = buscarProductoPorCodigo(item.codigo);
 
-        if (!producto || !Number.isInteger(cantidad) || cantidad <= 0) {
+        if (!producto || !cantidadPosValida(cantidad)) {
             SouvanicUI.notificar(
-                "La cantidad debe ser un número entero mayor que cero.",
+                "La cantidad debe ser mayor que cero (máximo 3 decimales).",
                 "warning"
             );
             entrada.value = item.cantidad;
@@ -1218,7 +1351,13 @@ function actualizarCamposPago() {
     campoReferencia.hidden = !(metodo === "Tarjeta" || metodo === "Transferencia");
 }
 
-pagoMetodo?.addEventListener("change", actualizarCamposPago);
+pagoMetodo?.addEventListener("change", function() {
+    actualizarCamposPago();
+    actualizarVistaPreviaPago();
+});
+
+pagoMonto?.addEventListener("input", actualizarVistaPreviaPago);
+pagoMontoRecibido?.addEventListener("input", actualizarVistaPreviaPago);
 
 function totalPagosRegistrados() {
     return redondearMoneda(
@@ -1273,15 +1412,60 @@ function actualizarResumenPagos(totales = obtenerTotales()) {
         estadoPagoFactura.textContent = "Pendiente";
         estadoPagoFactura.className = "estado-pago-pendiente";
     }
+
+    actualizarVistaPreviaPago();
+}
+
+function actualizarVistaPreviaPago() {
+    if (!pagoVistaPrevia) return;
+
+    const totales = obtenerTotales();
+    const saldoActual = redondearMoneda(totales.total - totalPagosRegistrados());
+
+    if (!(totales.total > 0) || saldoActual <= 0.009) {
+        pagoVistaPrevia.hidden = true;
+        pagoVistaPrevia.textContent = "";
+        return;
+    }
+
+    const monto = redondearMoneda(pagoMonto?.value);
+    const metodo = pagoMetodo?.value || "";
+    const recibido = redondearMoneda(pagoMontoRecibido?.value);
+    const partes = [`Saldo por cubrir: C$ ${formatearMoneda(saldoActual)}`];
+
+    if (Number.isFinite(monto) && monto > 0) {
+        const pendiente = redondearMoneda(saldoActual - monto);
+
+        if (pendiente > 0.009) {
+            partes.push(`Quedaría pendiente: C$ ${formatearMoneda(pendiente)}`);
+        } else {
+            partes.push("Este pago cubre el saldo total");
+        }
+    }
+
+    if (
+        metodo === "Efectivo" &&
+        Number.isFinite(monto) && monto > 0 &&
+        Number.isFinite(recibido) && recibido > 0
+    ) {
+        if (recibido >= monto) {
+            partes.push(`Vuelto estimado: C$ ${formatearMoneda(recibido - monto)}`);
+        } else {
+            partes.push(`Falta en efectivo: C$ ${formatearMoneda(monto - recibido)}`);
+        }
+    }
+
+    pagoVistaPrevia.textContent = partes.join(" · ");
+    pagoVistaPrevia.hidden = false;
 }
 
 function referenciaDuplicadaEnLista(pago) {
-
     const referencia = normalizarTexto(pago.referencia);
 
     if (!referencia) return false;
 
     return pagosFactura.some(item =>
+        item !== pago &&
         item.metodo === pago.metodo &&
         normalizarTexto(item.banco) === normalizarTexto(pago.banco) &&
         normalizarTexto(item.referencia) === referencia
@@ -1427,6 +1611,15 @@ function agregarPago() {
         return;
     }
 
+    if (pago.metodo === "Efectivo" && !cajaAbiertaFacturacion) {
+        SouvanicUI.notificar(
+            "La caja está cerrada. Abrí un turno de caja antes de registrar pagos en efectivo.",
+            "warning",
+            { titulo: "Caja cerrada" }
+        );
+        return;
+    }
+
     if (referenciaDuplicadaEnLista(pago)) {
         SouvanicUI.notificar(
             "Esa referencia ya fue agregada a un pago de la misma factura.",
@@ -1451,6 +1644,14 @@ function agregarPago() {
     pagoReferencia.value = "";
     pagoObservaciones.value = "";
     actualizarCamposPago();
+
+    if (esDeliveryFactura) esDeliveryFactura.checked = false;
+    if (panelDeliveryFactura) panelDeliveryFactura.hidden = true;
+    if (deliveryZona) deliveryZona.value = "";
+    if (deliveryRepartidor) deliveryRepartidor.value = "";
+    if (deliveryDireccion) deliveryDireccion.value = "";
+    if (deliveryReferencia) deliveryReferencia.value = "";
+    if (deliveryCOD) deliveryCOD.checked = false;
 
     SouvanicUI.notificar("Pago agregado a la factura.", "success");
 }
@@ -1672,9 +1873,9 @@ function validarDetalleAntesDeGuardar() {
             return false;
         }
 
-        if (!Number.isInteger(item.cantidad) || item.cantidad <= 0) {
+        if (!cantidadPosValida(item.cantidad)) {
             SouvanicUI.notificar(
-                "Todas las cantidades deben ser enteros mayores que cero.",
+                "Todas las cantidades deben ser mayores que cero (máximo 3 decimales).",
                 "warning"
             );
             return false;
@@ -1716,6 +1917,7 @@ function cuerpoFactura(totales) {
         idCliente: facturaCliente.value,
         productos: detalleFactura.map(item => ({
             codigo: item.codigo,
+            idVariante: item.idVariante || null,
             cantidad: item.cantidad,
             descuentoPorcentaje: esAdminFacturacion
                 ? Number(item.descuento) || 0
@@ -1776,6 +1978,25 @@ async function registrarFactura(imprimirDespues = false) {
 
     if (!validarPagosAntesDeGuardar(totales)) return;
 
+    const tieneEfectivo = pagosFactura.some(p => p.metodo === "Efectivo");
+    if (tieneEfectivo && !cajaAbiertaFacturacion) {
+        SouvanicUI.notificar(
+            "No podés emitir una factura con pago en efectivo mientras la caja esté cerrada.",
+            "warning",
+            { titulo: "Caja cerrada" }
+        );
+        return;
+    }
+
+    if (esDeliveryFactura?.checked && !deliveryZona?.value) {
+        SouvanicUI.notificar(
+            "Seleccioná una zona de delivery o desmarcá la opción de envío.",
+            "warning"
+        );
+        deliveryZona?.focus();
+        return;
+    }
+
     if (pagosFactura.length === 0) {
 
         const continuar = await SouvanicUI.confirmar({
@@ -1823,6 +2044,34 @@ async function registrarFactura(imprimirDespues = false) {
 
         const fueDuplicado = Boolean(datos.duplicado);
         const idFactura = datos.idFactura;
+
+        if (!fueDuplicado && idFactura && esDeliveryFactura?.checked) {
+            const zonaSel = zonasDeliveryFacturacion.find(z => String(z.IdZona) === String(deliveryZona.value));
+            const cliSel = clientesFacturacion.find(c => c.IdCliente === facturaCliente.value);
+            try {
+                await fetchAutenticado("/delivery/envios", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        idFactura,
+                        idCliente: facturaCliente.value,
+                        idZona: zonaSel ? zonaSel.IdZona : null,
+                        costoEnvio: zonaSel ? Number(zonaSel.Tarifa || 0) : 0,
+                        direccionEntrega: deliveryDireccion?.value.trim() || cliSel?.Direccion || "",
+                        referenciaEntrega: deliveryReferencia?.value.trim() || cliSel?.ReferenciaUbicacion || "",
+                        latitud: cliSel?.Latitud ?? null,
+                        longitud: cliSel?.Longitud ?? null,
+                        idRepartidor: deliveryRepartidor?.value || null,
+                        pagoContraEntrega: Boolean(deliveryCOD?.checked),
+                        montoCobrar: deliveryCOD?.checked
+                            ? redondearMoneda(Number(datos.saldo || 0) + Number(zonaSel?.Tarifa || 0))
+                            : 0
+                    })
+                });
+            } catch (errEnvio) {
+                console.error("Error al registrar envío delivery:", errEnvio);
+            }
+        }
 
         if (fueDuplicado) {
             SouvanicUI.notificar(
@@ -1894,7 +2143,7 @@ guardarEImprimirFactura?.addEventListener("click", function() {
 function limpiarFormularioFactura() {
 
     facturaClienteBusqueda.value = "";
-    aplicarFiltroClientes("");
+    aplicarFiltroClientes(CLIENTE_CONSUMIDOR_FINAL);
     cerrarClienteRapido();
 
     facturaProductoBusqueda.value = "";
@@ -1918,6 +2167,14 @@ function limpiarFormularioFactura() {
     pagoReferencia.value = "";
     pagoObservaciones.value = "";
     actualizarCamposPago();
+
+    if (esDeliveryFactura) esDeliveryFactura.checked = false;
+    if (panelDeliveryFactura) panelDeliveryFactura.hidden = true;
+    if (deliveryZona) deliveryZona.value = "";
+    if (deliveryRepartidor) deliveryRepartidor.value = "";
+    if (deliveryDireccion) deliveryDireccion.value = "";
+    if (deliveryReferencia) deliveryReferencia.value = "";
+    if (deliveryCOD) deliveryCOD.checked = false;
 
     mostrarDetalleFactura();
     renderPagos();
@@ -1958,6 +2215,8 @@ btnLimpiarFactura?.addEventListener("click", confirmarLimpiarFormulario);
 // ========================================
 
 async function cargarHistorialFacturas() {
+
+    if (!historialFacturasBody) return;
 
     if (cargandoHistorial) return;
 
@@ -2011,6 +2270,8 @@ async function cargarHistorialFacturas() {
 }
 
 function actualizarFiltroResponsables() {
+
+    if (!filtroFacturaResponsable) return;
 
     const seleccionado = filtroFacturaResponsable.value;
 
@@ -2487,6 +2748,10 @@ function renderPagosDetalle(pagos) {
         if (pago.BancoDestino) partes.push(`→ ${pago.BancoDestino}`);
         if (pago.CuentaDestino) partes.push(`Cta. ${pago.CuentaDestino}`);
         if (pago.Referencia) partes.push(`Ref. ${pago.Referencia}`);
+        if (pago.Metodo === "Efectivo" && pago.MontoRecibido !== null && pago.MontoRecibido !== undefined) {
+            partes.push(`Recibido: C$ ${formatearMoneda(pago.MontoRecibido)}`);
+            partes.push(`Vuelto: C$ ${formatearMoneda(pago.Vuelto || 0)}`);
+        }
 
         celdaBanco.textContent = partes.length ? partes.join(" · ") : "—";
 
@@ -2618,6 +2883,13 @@ async function abrirDetalleFactura(idFactura) {
         if (btnEditarDetalle) {
             btnEditarDetalle.hidden = !(esAdminFacturacion && !esFacturaAnulada(factura));
         }
+
+        const btnDevolucionDetalle = document.getElementById("btnDevolucionFacturaDetalle");
+        if (btnDevolucionDetalle) {
+            btnDevolucionDetalle.hidden = !(esAdminFacturacion && !esFacturaAnulada(factura));
+        }
+
+        await cargarConfiguracionNegocioVoucher();
         renderPagosDetalle(pagos);
 
         resumenTotalesDetalle.innerHTML = "";
@@ -2628,6 +2900,16 @@ async function abrirDetalleFactura(idFactura) {
             agregarFilaResumen("Total", factura.Total, true)
         );
 
+        const pagosActivosDetalle = pagos.filter(p => p.Estado !== "Anulado");
+        const efectivoRecibidoTotal = redondearMoneda(
+            pagosActivosDetalle
+                .filter(p => p.Metodo === "Efectivo" && p.MontoRecibido !== null && p.MontoRecibido !== undefined)
+                .reduce((acc, p) => acc + Number(p.MontoRecibido || 0), 0)
+        );
+        const vueltoTotalDetalle = redondearMoneda(
+            pagosActivosDetalle.reduce((acc, p) => acc + Number(p.Vuelto || 0), 0)
+        );
+
         const filaPagado = document.createElement("div");
         filaPagado.className = "detalle-resumen-fila fila-pagado";
         filaPagado.innerHTML = `<span>Monto pagado</span><strong class="celda-dinero">C$ ${formatearMoneda(pagado)}</strong>`;
@@ -2636,7 +2918,28 @@ async function abrirDetalleFactura(idFactura) {
         filaSaldo.className = "detalle-resumen-fila fila-saldo" + (saldo <= 0 ? " saldo-cero" : " saldo-pendiente");
         filaSaldo.innerHTML = `<span>Saldo pendiente</span><strong class="celda-dinero">C$ ${formatearMoneda(saldo > 0 ? saldo : 0)}</strong>`;
 
-        resumenTotalesDetalle.append(filaPagado, filaSaldo);
+        resumenTotalesDetalle.append(filaPagado);
+
+        if (efectivoRecibidoTotal > 0) {
+            const filaRecibido = document.createElement("div");
+            filaRecibido.className = "detalle-resumen-fila fila-pagado";
+            filaRecibido.innerHTML = `<span>Efectivo recibido</span><strong class="celda-dinero">C$ ${formatearMoneda(efectivoRecibidoTotal)}</strong>`;
+
+            const filaVuelto = document.createElement("div");
+            filaVuelto.className = "detalle-resumen-fila fila-pagado";
+            filaVuelto.innerHTML = `<span>Vuelto</span><strong class="celda-dinero">C$ ${formatearMoneda(vueltoTotalDetalle)}</strong>`;
+
+            resumenTotalesDetalle.append(filaRecibido, filaVuelto);
+        }
+
+        resumenTotalesDetalle.append(filaSaldo);
+
+        if (modalDetalleFactura && modalDetalleFactura.parentElement !== document.body) {
+            document.body.appendChild(modalDetalleFactura);
+        }
+        if (modalVoucherFactura && modalVoucherFactura.parentElement !== document.body) {
+            document.body.appendChild(modalVoucherFactura);
+        }
 
         const puedeAnular = esAdminFacturacion && !esFacturaAnulada(factura);
 
@@ -2685,8 +2988,41 @@ document.addEventListener("keydown", function(event) {
     }
 });
 
+let configNegocioVoucher = null;
+
+async function cargarConfiguracionNegocioVoucher() {
+    if (configNegocioVoucher) return configNegocioVoucher;
+    try {
+        const res = await fetchAutenticado("/configuracion/negocio");
+        if (res.ok) {
+            configNegocioVoucher = await res.json();
+        }
+    } catch (_) {}
+    return configNegocioVoucher;
+}
+
 function renderizarVoucherFactura(factura, detalle, pagos, totalPagado, saldo) {
     if (!voucherFacturaContenedor) return;
+
+    const encH3 = voucherFacturaContenedor.querySelector(".voucher-encabezado h3");
+    const encP = voucherFacturaContenedor.querySelector(".voucher-encabezado p:not(.voucher-estado-anulada)");
+    const pieP = voucherFacturaContenedor.querySelector(".voucher-pie p");
+    if (configNegocioVoucher) {
+        if (encH3 && configNegocioVoucher.NombreNegocio) {
+            encH3.textContent = configNegocioVoucher.NombreNegocio.toUpperCase();
+        }
+        if (encP) {
+            const partes = [
+                configNegocioVoucher.RUC ? `RUC: ${configNegocioVoucher.RUC}` : "",
+                configNegocioVoucher.Telefono ? `Tel: ${configNegocioVoucher.Telefono}` : "",
+                configNegocioVoucher.Direccion || ""
+            ].filter(Boolean);
+            if (partes.length) encP.textContent = partes.join(" · ");
+        }
+        if (pieP && configNegocioVoucher.MensajeVoucher) {
+            pieP.textContent = configNegocioVoucher.MensajeVoucher;
+        }
+    }
 
     document.getElementById("voucherNumero").textContent = `#${factura.IdFactura}`;
     document.getElementById("voucherFecha").textContent = formatearFechaHora(factura.Fecha);
@@ -2753,8 +3089,12 @@ function renderizarVoucherFactura(factura, detalle, pagos, totalPagado, saldo) {
 
     const pagosActivos = pagos.filter(p => p.Estado !== "Anulado");
     let vueltoTotal = 0;
+    let efectivoRecibidoTotal = 0;
     pagosActivos.forEach(p => {
         vueltoTotal += Number(p.Vuelto || 0);
+        if (p.Metodo === "Efectivo" && p.MontoRecibido !== null && p.MontoRecibido !== undefined) {
+            efectivoRecibidoTotal += Number(p.MontoRecibido || 0);
+        }
         const div = document.createElement("div");
         const s1 = document.createElement("span");
         s1.textContent = `${p.Metodo}${p.Banco ? ` (${p.Banco})` : ""}:`;
@@ -2767,6 +3107,12 @@ function renderizarVoucherFactura(factura, detalle, pagos, totalPagado, saldo) {
     const divPagado = document.createElement("div");
     divPagado.innerHTML = `<span>Pagado:</span><strong>C$ ${formatearMoneda(totalPagado)}</strong>`;
     voucherPagos.appendChild(divPagado);
+
+    if (efectivoRecibidoTotal > 0.009) {
+        const divRecibido = document.createElement("div");
+        divRecibido.innerHTML = `<span>Efectivo recibido:</span><span>C$ ${formatearMoneda(efectivoRecibidoTotal)}</span>`;
+        voucherPagos.appendChild(divRecibido);
+    }
 
     if (vueltoTotal > 0.009) {
         const divVuelto = document.createElement("div");
@@ -2967,7 +3313,8 @@ function renderizarCatalogoPOS() {
         const coincideCat = posCategoriaActiva === "todas" || cat === posCategoriaActiva;
         const coincideTexto = !termino ||
             String(p.Nombre || "").toLowerCase().includes(termino) ||
-            String(p.CodigoProducto || "").toLowerCase().includes(termino);
+            String(p.CodigoProducto || "").toLowerCase().includes(termino) ||
+            String(p.CodigoBarras || "").toLowerCase().includes(termino);
         return coincideCat && coincideTexto;
     });
 
@@ -3250,6 +3597,102 @@ btnEditarFacturaDetalle?.addEventListener("click", () => {
     iniciarEdicionFactura(facturaDetalleActual);
 });
 
+document.getElementById("btnDevolucionFacturaDetalle")?.addEventListener("click", async () => {
+    if (!facturaDetalleActual || !esAdminFacturacion) return;
+    const fac = facturaDetalleActual.factura;
+    const detalle = Array.isArray(facturaDetalleActual.detalle) ? facturaDetalleActual.detalle : [];
+    if (detalle.length === 0) return;
+
+    const modal = document.createElement("div");
+    modal.className = "modal active";
+    modal.style.zIndex = "3000";
+
+    const card = document.createElement("div");
+    card.className = "modal-content";
+    card.style.maxWidth = "520px";
+    card.innerHTML = `
+        <button type="button" class="close-modal" aria-label="Cerrar">×</button>
+        <h2>Devolución parcial · Factura #${fac.IdFactura}</h2>
+        <p style="font-size:13px;color:var(--color-texto-secundario);margin-bottom:12px;">
+            Indicá la cantidad a devolver por producto (restaura stock sin anular la factura).
+        </p>
+        <form id="formDevolucionParcial">
+            <div id="listaItemsDevolucion" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;max-height:220px;overflow-y:auto;"></div>
+            <label for="motivoDevolucionInput">Motivo de devolución</label>
+            <input type="text" id="motivoDevolucionInput" maxlength="255" placeholder="Ej. Cambio de talla / Producto dañado" required>
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarDevModal">Cancelar</button>
+                <button type="submit" class="save-btn" id="confirmarDevModal">Registrar devolución</button>
+            </div>
+        </form>
+    `;
+    modal.appendChild(card);
+    document.body.appendChild(modal);
+
+    const lista = card.querySelector("#listaItemsDevolucion");
+    detalle.forEach(it => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 10px;background:var(--color-fondo-sutil);border-radius:6px;";
+        const lbl = document.createElement("span");
+        lbl.style.fontSize = "13px";
+        const varLabel = [it.Talla ? `Talla ${it.Talla}` : "", it.Color || ""].filter(Boolean).join(" / ");
+        lbl.textContent = `${it.Producto || it.CodigoProducto}${varLabel ? ` (${varLabel})` : ""} (Vendidos: ${it.Cantidad})`;
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.min = "0";
+        inp.max = String(it.Cantidad);
+        inp.step = "0.001";
+        inp.value = "0";
+        inp.dataset.codigo = it.CodigoProducto;
+        if (it.IdVariante) inp.dataset.idVariante = String(it.IdVariante);
+        inp.style.cssText = "width:90px;margin:0;";
+        row.append(lbl, inp);
+        lista.appendChild(row);
+    });
+
+    const cerrar = () => modal.remove();
+    card.querySelector(".close-modal").addEventListener("click", cerrar);
+    card.querySelector("#cancelarDevModal").addEventListener("click", cerrar);
+
+    card.querySelector("#formDevolucionParcial").addEventListener("submit", async e => {
+        e.preventDefault();
+        const motivo = card.querySelector("#motivoDevolucionInput").value.trim();
+        const items = [];
+        lista.querySelectorAll("input[data-codigo]").forEach(inp => {
+            const cant = Number(inp.value);
+            if (Number.isFinite(cant) && cant > 0) {
+                items.push({
+                    codigo: inp.dataset.codigo,
+                    idVariante: inp.dataset.idVariante ? Number(inp.dataset.idVariante) : null,
+                    cantidad: cant
+                });
+            }
+        });
+        if (!motivo || items.length === 0) {
+            SouvanicUI.notificar("Indicá el motivo y al menos una cantidad mayor a cero.", "warning");
+            return;
+        }
+        const btn = card.querySelector("#confirmarDevModal");
+        btn.disabled = true;
+        try {
+            const res = await fetchAutenticado(`/facturas/${encodeURIComponent(fac.IdFactura)}/devoluciones`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ motivo, items })
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.mensaje || "No se pudo registrar la devolución.");
+            cerrar();
+            SouvanicUI.notificar(`Devolución #${d.idDevolucion} registrada (C$ ${formatearMoneda(d.montoDevuelto)}).`, "success");
+            await abrirDetalleFactura(fac.IdFactura);
+            await cargarHistorialFacturas?.();
+        } catch (err) {
+            SouvanicUI.notificar(err.message, "error");
+            btn.disabled = false;
+        }
+    });
+});
+
 document.querySelectorAll(".wizard-paso-btn").forEach(btn => {
     btn.addEventListener("click", () => {
         irAPasoWizard(Number(btn.dataset.wizardTarget), true);
@@ -3280,14 +3723,121 @@ if (vistaWizardFactura) {
     irAPasoWizard(1, false);
 }
 
+async function cargarDatosCajaYDelivery() {
+    try {
+        const [resCaja, resZonas, resRep] = await Promise.all([
+            fetchAutenticado("/caja/activa"),
+            fetchAutenticado("/delivery/zonas?activas=1"),
+            fetchAutenticado("/clientes?tipo=empleado")
+        ]);
+
+        if (resCaja.ok) {
+            const dataCaja = await resCaja.json();
+            cajaAbiertaFacturacion = Boolean(dataCaja.abierta);
+            if (avisoCajaCerrada) {
+                avisoCajaCerrada.hidden = cajaAbiertaFacturacion;
+            }
+        }
+
+        if (resZonas.ok && deliveryZona) {
+            zonasDeliveryFacturacion = await resZonas.json();
+            deliveryZona.innerHTML = '<option value="">Seleccione una zona</option>';
+            zonasDeliveryFacturacion.forEach(z => {
+                const opt = document.createElement("option");
+                opt.value = z.IdZona;
+                opt.textContent = `${z.Nombre} — C$ ${formatearMoneda(z.Tarifa)}`;
+                deliveryZona.appendChild(opt);
+            });
+        }
+
+        if (resRep.ok && deliveryRepartidor) {
+            repartidoresDeliveryFacturacion = await resRep.json();
+            deliveryRepartidor.innerHTML = '<option value="">Sin asignar</option>';
+            repartidoresDeliveryFacturacion.forEach(r => {
+                const opt = document.createElement("option");
+                opt.value = r.IdCliente;
+                opt.textContent = r.Nombre;
+                deliveryRepartidor.appendChild(opt);
+            });
+        }
+    } catch (e) {
+        console.error("Error al cargar caja/delivery:", e);
+    }
+}
+
+esDeliveryFactura?.addEventListener("change", () => {
+    const activo = Boolean(esDeliveryFactura.checked);
+    if (panelDeliveryFactura) panelDeliveryFactura.hidden = !activo;
+    if (activo) {
+        const cliSel = clientesFacturacion.find(c => c.IdCliente === facturaCliente.value);
+        if (cliSel) {
+            if (deliveryDireccion && !deliveryDireccion.value) {
+                deliveryDireccion.value = cliSel.Direccion || "";
+            }
+            if (deliveryReferencia && !deliveryReferencia.value) {
+                deliveryReferencia.value = cliSel.ReferenciaUbicacion || "";
+            }
+        }
+    }
+});
+
 (async function iniciarFacturacion() {
     if (vistaWizardFactura) {
+        window.SouvanicNeurona?.suscribir("sesion:expirada", () => {
+            if (detalleFactura.length === 0 && pagosFactura.length === 0 && !esDeliveryFactura?.checked) return;
+            try {
+                sessionStorage.setItem("souvanic_borrador_pos", JSON.stringify({
+                    idCliente: facturaCliente?.value || "",
+                    detalleFactura,
+                    pagosFactura,
+                    descuentoGeneral: descuentoGeneralFactura?.value || "0",
+                    impuesto: impuestoFactura?.value || "0",
+                    esDelivery: Boolean(esDeliveryFactura?.checked),
+                    deliveryZona: deliveryZona?.value || "",
+                    deliveryRepartidor: deliveryRepartidor?.value || "",
+                    deliveryDireccion: deliveryDireccion?.value || "",
+                    deliveryReferencia: deliveryReferencia?.value || "",
+                    deliveryCOD: Boolean(deliveryCOD?.checked)
+                }));
+            } catch (_) {}
+        });
+
         await Promise.all([
             cargarClientes(),
-            cargarProductos()
+            cargarProductos(),
+            cargarDatosCajaYDelivery()
         ]);
 
         const idEditarParam = Number(new URLSearchParams(window.location.search).get("editar"));
+        if (!idEditarParam) {
+            try {
+                const rawBorrador = sessionStorage.getItem("souvanic_borrador_pos");
+                if (rawBorrador) {
+                    sessionStorage.removeItem("souvanic_borrador_pos");
+                    const b = JSON.parse(rawBorrador);
+                    if (b && Array.isArray(b.detalleFactura)) {
+                        if (b.idCliente && facturaCliente) facturaCliente.value = b.idCliente;
+                        detalleFactura = b.detalleFactura;
+                        pagosFactura = Array.isArray(b.pagosFactura) ? b.pagosFactura : [];
+                        if (descuentoGeneralFactura) descuentoGeneralFactura.value = b.descuentoGeneral || "0";
+                        if (impuestoFactura) impuestoFactura.value = b.impuesto || "0";
+                        if (esDeliveryFactura && b.esDelivery) {
+                            esDeliveryFactura.checked = true;
+                            if (panelDeliveryFactura) panelDeliveryFactura.hidden = false;
+                            if (deliveryZona) deliveryZona.value = b.deliveryZona || "";
+                            if (deliveryRepartidor) deliveryRepartidor.value = b.deliveryRepartidor || "";
+                            if (deliveryDireccion) deliveryDireccion.value = b.deliveryDireccion || "";
+                            if (deliveryReferencia) deliveryReferencia.value = b.deliveryReferencia || "";
+                            if (deliveryCOD) deliveryCOD.checked = Boolean(b.deliveryCOD);
+                        }
+                        mostrarDetalleFactura();
+                        renderPagos();
+                        actualizarResumenPagos();
+                        SouvanicUI.notificar("Se restauró el borrador de tu factura pendiente.", "info");
+                    }
+                }
+            } catch (_) {}
+        }
         if (Number.isInteger(idEditarParam) && idEditarParam > 0 && esAdminFacturacion) {
             try {
                 const resp = await fetchAutenticado(`/facturas/${encodeURIComponent(idEditarParam)}/completo`);

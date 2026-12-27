@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <script>
+        const token = sessionStorage.getItem("token");
+        if (!token) {
+            window.location.replace("index.html");
+        } else {
+            try {
+                const u = JSON.parse(sessionStorage.getItem("usuario") || "{}");
+                if (u.rol !== "Administrador") {
+                    window.location.replace("dashboard.html");
+                }
+            } catch (_) {
+                window.location.replace("index.html");
+            }
+        }
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Compras a Proveedores | SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <img src="../assets/Logo.png" alt="Logotipo Nicaragua Souvenir">
+            <h2>SOUVANIC</h2>
+        </div>
+
+        <nav>
+            <a href="dashboard.html"><i class="bi bi-speedometer2"></i> Dashboard</a>
+            <a href="productos.html"><i class="bi bi-box-seam"></i> Productos</a>
+            <a href="clientes.html"><i class="bi bi-people"></i> Socios</a>
+            <a href="facturas.html"><i class="bi bi-file-earmark-plus"></i> Nueva Factura</a>
+            <a href="historial-facturas.html"><i class="bi bi-receipt"></i> Facturas</a>
+            <a href="inventario.html"><i class="bi bi-boxes"></i> Inventario</a>
+            <div class="sidebar-bottom"></div>
+        </nav>
+
+        <div class="decoracion-momotombo" aria-hidden="true">
+            <svg viewBox="0 0 250 120" xmlns="http://www.w3.org/2000/svg">
+                <path d="M 0 120 L 20 108 L 45 100 L 65 88 L 83 72 L 101 51 L 115 31 L 125 20 L 136 32 L 151 53 L 169 75 L 190 91 L 215 103 L 250 115 L 250 120 Z" fill="currentColor"/>
+            </svg>
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <div class="module-header">
+            <div class="module-header-info">
+                <h1>Compras a Proveedores</h1>
+                <p>Registrá ingresos de mercadería, actualizá costos y alimentá el inventario automáticamente.</p>
+            </div>
+            <div class="module-header-acciones">
+                <button type="button" id="btnNuevaCompra" class="btn-primario" hidden>
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i> Registrar compra
+                </button>
+            </div>
+        </div>
+
+        <div class="products-tools">
+            <input type="search" id="buscarCompra" placeholder="Buscar por proveedor, documento o número..." aria-label="Buscar compra">
+        </div>
+
+        <p class="module-contador" id="contadorCompras" aria-live="polite"></p>
+
+        <section class="products-table">
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-moderna tabla-socios-lista">
+                    <thead>
+                        <tr>
+                            <th>Compra</th>
+                            <th>Proveedor</th>
+                            <th>Documento</th>
+                            <th>Fecha</th>
+                            <th style="text-align:right;">Total</th>
+                            <th class="col-chevron" aria-label="Opciones"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyCompras"></tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+</div>
+
+<!-- MODAL NUEVA COMPRA -->
+<div class="modal" id="modalNuevaCompra" hidden>
+    <div class="modal-content" style="max-width: 720px;" role="dialog" aria-modal="true" aria-labelledby="tituloModalCompra">
+        <button type="button" class="close-modal" id="cerrarModalCompra" aria-label="Cerrar">×</button>
+        <h2 id="tituloModalCompra">Registrar compra a proveedor</h2>
+
+        <form id="formNuevaCompra">
+            <label for="compraProveedor">Proveedor</label>
+            <select id="compraProveedor" required>
+                <option value="">Seleccionar proveedor</option>
+            </select>
+
+            <label for="compraDocumento">N.º de factura / recibo del proveedor (opcional)</label>
+            <input type="text" id="compraDocumento" maxlength="60" placeholder="Ej. FAC-9921">
+
+            <div class="grid-compra-item">
+                <div>
+                    <label for="compraProducto">Producto</label>
+                    <select id="compraProducto">
+                        <option value="">Seleccionar producto</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="compraCantidad">Cantidad</label>
+                    <input type="number" id="compraCantidad" min="0.001" step="0.001" value="1">
+                </div>
+                <div>
+                    <label for="compraCosto">Costo unit. (C$)</label>
+                    <input type="number" id="compraCosto" min="0" step="0.01" placeholder="0.00">
+                </div>
+                <button type="button" id="btnAgregarItemCompra" class="btn-secundario" style="height:40px;">
+                    <i class="bi bi-plus-lg"></i>
+                </button>
+            </div>
+
+            <div class="tabla-contenedor-responsiva" style="max-height:200px;overflow-y:auto;margin-bottom:12px;">
+                <table class="tabla-moderna">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th>Cant.</th>
+                            <th>Costo</th>
+                            <th>Subtotal</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyItemsCompra"></tbody>
+                </table>
+            </div>
+
+            <p style="text-align:right;font-size:16px;font-weight:700;margin:8px 0;">
+                Total compra: <span id="totalCompraTexto">C$ 0.00</span>
+            </p>
+
+            <label for="compraObservaciones">Observaciones (opcional)</label>
+            <input type="text" id="compraObservaciones" maxlength="255">
+
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarCompra">Cancelar</button>
+                <button type="submit" class="save-btn" id="guardarCompraBtn">Guardar compra</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL DETALLE COMPRA -->
+<div class="modal" id="modalDetalleCompra" hidden>
+    <div class="modal-content socio-opciones-modal" style="max-width:650px;" role="dialog" aria-modal="true" aria-labelledby="tituloDetalleCompra">
+        <button type="button" class="close-modal" id="cerrarDetalleCompra" aria-label="Cerrar">×</button>
+        <h2 id="tituloDetalleCompra">Detalle de compra</h2>
+        <div id="contenidoDetalleCompra"></div>
+    </div>
+</div>
+
+<script src="../js/core/neurona.js"></script>
+<script src="../js/core/auth.js"></script>
+<script src="../js/core/notificaciones.js"></script>
+<script src="../js/core/sidebar.js"></script>
+<script src="../js/core/ui-estados.js"></script>
+<script src="../js/modules/compras.js"></script>
+
+</body>
+</html>

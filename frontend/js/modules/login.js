@@ -15,7 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
             alertaTexto.textContent = mensaje;
             alerta.hidden = false;
         } else {
-            alert(mensaje);
+            console.warn("[Login]", mensaje);
         }
     }
 
@@ -58,8 +58,20 @@ document.addEventListener("DOMContentLoaded", () => {
             btnSubmit.innerHTML = `<span>Iniciando sesión...</span> <i class="bi bi-arrow-repeat spin"></i>`;
         }
 
+        const apiUrl = (() => {
+            const custom = window.SOUVANIC_API_URL || localStorage.getItem("souvanic_api_url");
+            if (custom) return String(custom).replace(/\/+$/, "");
+            if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+                if (window.location.port === "5500" || window.location.port === "5501") {
+                    return `${window.location.protocol}//${window.location.hostname}:3000`;
+                }
+                return window.location.origin;
+            }
+            return "http://localhost:3000";
+        })();
+
         try {
-            const respuesta = await fetch("http://localhost:3000/login", {
+            const respuesta = await fetch(`${apiUrl}/login`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"

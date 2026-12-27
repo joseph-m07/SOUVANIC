@@ -720,6 +720,8 @@ textarea {
 .modal-content {
     width: 100%;
     max-width: 480px;
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
     background-color: var(--color-superficie);
     padding: 32px;
     border-radius: var(--radio-modal);
@@ -8207,4 +8209,330 @@ tr.socio-fila:hover .socio-chevron-btn {
     color: #ffffff;
     font-size: 0.7rem;
     font-weight: 700;
+}
+
+/* ==========================================
+   GEORREFERENCIA DE SOCIOS
+   ========================================== */
+
+.ubicacion-socio-grupo {
+    margin-top: 18px;
+    padding: 14px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #f8fafc;
+}
+
+.ubicacion-socio-encabezado {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.ubicacion-socio-titulo {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: #1a4b77;
+    font-size: 0.9rem;
+}
+
+.ubicacion-socio-acciones {
+    display: inline-flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.btn-ubicacion {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid #1a4b77;
+    border-radius: 8px;
+    background: #1a4b77;
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.btn-ubicacion:hover:not(:disabled) {
+    background: #113355;
+}
+
+.btn-ubicacion:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.btn-ubicacion-secundario {
+    background: #ffffff;
+    color: #1a4b77;
+}
+
+.btn-ubicacion-secundario:hover:not(:disabled) {
+    background: #e2e8f0;
+}
+
+.ubicacion-socio-ayuda {
+    margin: 6px 0 10px;
+    font-size: 0.76rem;
+    color: #64748b;
+}
+
+.mapa-socio {
+    width: 100%;
+    height: 220px;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background: #e2e8f0;
+    z-index: 0;
+}
+
+.btn-socio-mapa {
+    background: #ecfdf5;
+    color: #166534;
+    border: 1px solid #bbf7d0;
+}
+
+.btn-socio-mapa:hover {
+    background: #dcfce7;
+}
+
+@media (max-width: 600px) {
+    .mapa-socio {
+        height: 180px;
+    }
+
+    .ubicacion-socio-encabezado {
+        align-items: flex-start;
+    }
+}
+
+/* ==========================================
+   POS � VISTA PREVIA DE PAGO EN VIVO
+   ========================================== */
+
+.pago-vista-previa {
+    margin: 4px 0 14px;
+    padding: 10px 14px;
+    border: 1px dashed #93c5fd;
+    border-radius: 10px;
+    background: #eff6ff;
+    color: #1e40af;
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+
+.con-top-navbar .modal-content {
+    max-height: calc(100dvh - var(--topbar-altura) - 48px);
+}
+
+
+/* ==========================================
+   BOTONES Y CONTROLES GLOBALES UNIFICADOS
+   ========================================== */
+
+.btn-secundario,
+a.btn-secundario {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 18px;
+    border: 1.5px solid var(--color-borde);
+    border-radius: var(--radio-boton);
+    background: var(--color-superficie);
+    color: var(--color-institucional);
+    font-size: 14px;
+    font-weight: 600;
+    font-family: var(--fuente-inter);
+    line-height: 1.2;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color var(--transicion-normal), border-color var(--transicion-normal), color var(--transicion-normal), transform var(--transicion-rapida), box-shadow var(--transicion-normal);
+}
+
+.btn-secundario:hover:not(:disabled),
+a.btn-secundario:hover {
+    background: var(--color-azul-claro);
+    border-color: var(--color-azul-accion);
+    color: var(--color-azul-accion);
+    transform: translateY(-1px);
+    box-shadow: var(--sombra-suave);
+}
+
+.btn-peligro {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 10px 18px;
+    border: none;
+    border-radius: var(--radio-boton);
+    background: var(--color-error-texto);
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 600;
+    font-family: var(--fuente-inter);
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background-color var(--transicion-normal), color var(--transicion-normal), transform var(--transicion-rapida);
+}
+
+.btn-peligro:hover:not(:disabled) {
+    background: var(--color-error-fondo-hover);
+    color: var(--color-error-texto);
+    transform: translateY(-1px);
+}
+
+.btn-cancelar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border-radius: var(--radio-boton);
+    background: var(--color-superficie);
+    color: var(--color-texto-principal);
+    border: 1.5px solid var(--color-borde);
+    font-size: 13.5px;
+    font-weight: 600;
+    font-family: var(--fuente-inter);
+    cursor: pointer;
+    transition: background-color var(--transicion-normal), border-color var(--transicion-normal);
+}
+
+.btn-cancelar:hover:not(:disabled) {
+    background: var(--color-fondo-secundario);
+    border-color: var(--color-borde-hover);
+}
+
+.btn-primario:disabled,
+.btn-secundario:disabled,
+.btn-peligro:disabled,
+.btn-cancelar:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.products-tools label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-texto-secundario);
+}
+
+.products-tools select,
+.products-tools input[type="date"],
+#formNegocio input,
+#formNegocio select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1.5px solid var(--color-borde);
+    border-radius: var(--radio-input);
+    background: var(--color-superficie);
+    color: var(--color-texto-principal);
+    font-family: var(--fuente-inter);
+    font-size: 13.5px;
+    box-sizing: border-box;
+    transition: border-color var(--transicion-rapida), box-shadow var(--transicion-rapida);
+}
+
+#formNegocio label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--color-texto-secundario);
+}
+
+.products-tools select:focus,
+.products-tools input[type="date"]:focus,
+#formNegocio input:focus,
+#formNegocio select:focus {
+    outline: none;
+    border-color: var(--color-azul-accion);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+
+/* ── Etiqueta distintiva de cabecera SOUVANIC ── */
+.dashboard-header .header-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: var(--radio-pill);
+    background: linear-gradient(135deg, #0f2a4a 0%, #1a4b77 100%);
+    color: #f8fafc;
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    box-shadow: 0 4px 12px rgba(15, 42, 74, 0.14);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.65px;
+    text-transform: uppercase;
+}
+
+.dashboard-header .header-tag-icono {
+    color: #fbbf24;
+    font-size: 13px;
+}
+
+.dashboard-header .header-tag-marca {
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.dashboard-header .header-tag-separador {
+    width: 1px;
+    height: 12px;
+    background: rgba(255, 255, 255, 0.28);
+}
+
+.dashboard-header .header-tag .badge-status-dot {
+    width: 7px;
+    height: 7px;
+    background: #34d399;
+    box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.28);
+}
+
+.dashboard-header .header-tag-estado {
+    color: #d1fae5;
+    font-weight: 600;
+}
+
+
+/* ── Grids responsivos en Compras y Variantes ── */
+.grid-compra-item {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr auto;
+    gap: 8px;
+    align-items: end;
+    margin: 10px 0;
+}
+
+.grid-variante-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 80px auto;
+    gap: 6px;
+    align-items: center;
+}
+
+@media (max-width: 640px) {
+    .grid-compra-item,
+    .grid-variante-form {
+        grid-template-columns: 1fr;
+        align-items: stretch;
+    }
 }

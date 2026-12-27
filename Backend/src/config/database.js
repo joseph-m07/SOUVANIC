@@ -49,6 +49,11 @@ if (isSqlite) {
         // Convertir SYSDATETIME() / GETDATE() -> datetime('now', 'localtime')
         q = q.replace(/\bSYSDATETIME\s*\(\s*\)/gi, "datetime('now', 'localtime')");
         q = q.replace(/\bGETDATE\s*\(\s*\)/gi, "datetime('now', 'localtime')");
+        // Quitar hints de bloqueo de SQL Server: WITH (UPDLOCK, HOLDLOCK), WITH (NOLOCK), etc.
+        q = q.replace(
+            /\s+WITH\s*\(\s*(?:UPDLOCK|HOLDLOCK|NOLOCK|ROWLOCK|TABLOCKX|TABLOCK|READPAST|READCOMMITTED|READUNCOMMITTED|REPEATABLEREAD|SERIALIZABLE|XLOCK)(?:\s*,\s*(?:UPDLOCK|HOLDLOCK|NOLOCK|ROWLOCK|TABLOCKX|TABLOCK|READPAST|READCOMMITTED|READUNCOMMITTED|REPEATABLEREAD|SERIALIZABLE|XLOCK))*\s*\)/gi,
+            ""
+        );
         // Convertir SELECT TOP N ... -> SELECT ... LIMIT N (cuando es una consulta simple)
         const topMatch = q.match(/^\s*SELECT\s+TOP\s+(\d+)\b/i);
         if (topMatch) {
@@ -151,7 +156,7 @@ if (isSqlite) {
     const tipoNoop = () => ({});
     sql = {
         connect: async () => poolSqlite,
-        close: async () => {},
+        close: async () => { },
         Request: SqliteRequest,
         Transaction: SqliteTransaction,
         Int: tipoNoop,
@@ -171,7 +176,7 @@ if (isSqlite) {
         dbPath
     };
 } else {
-    sql = require("mssql/msnodesqlv8");
+    const mssql = require("mssql/msnodesqlv8");
 
     config = {
         connectionString:
@@ -182,6 +187,38 @@ if (isSqlite) {
             `Encrypt=Yes;` +
             `TrustServerCertificate=Yes;` +
             `Connection Timeout=5;`
+    };
+
+    let poolSingleton = null;
+    let poolPromesa = null;
+
+    async function obtenerPoolSingleton() {
+        if (poolSingleton && poolSingleton.connected) {
+            return poolSingleton;
+        }
+        if (!poolPromesa) {
+            poolPromesa = new mssql.ConnectionPool(config)
+                .connect()
+                .then(pool => {
+                    poolSingleton = pool;
+                    pool.on("error", () => {
+                        poolSingleton = null;
+                        poolPromesa = null;
+                    });
+                    return pool;
+                })
+                .catch(err => {
+                    poolSingleton = null;
+                    poolPromesa = null;
+                    throw err;
+                });
+        }
+        return poolPromesa;
+    }
+
+    sql = {
+        ...mssql,
+        connect: async () => obtenerPoolSingleton()
     };
 }
 

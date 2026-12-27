@@ -4,6 +4,7 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const { sql, config, isSqlite } = require("../config/database");
 const { neurona } = require("../core/neurona");
+const { responderErrorInterno } = require("../utils/http-error");
 
 async function login(req, res) {
     try {
@@ -95,10 +96,7 @@ async function login(req, res) {
             }
         });
     } catch (error) {
-        console.error("Error al iniciar sesión:", error);
-        return res.status(500).json({
-            mensaje: "Error interno del servidor"
-        });
+        return responderErrorInterno(res, "Error interno del servidor", error);
     }
 }
 
@@ -120,11 +118,7 @@ async function testDb(req, res) {
             baseDeDatos: result.recordset[0].BaseDeDatos
         });
     } catch (error) {
-        console.error("Error de conexión:", error);
-        res.status(500).json({
-            mensaje: "No se pudo conectar con la base de datos",
-            error: error.message
-        });
+        return responderErrorInterno(res, "No se pudo conectar con la base de datos", error);
     }
 }
 

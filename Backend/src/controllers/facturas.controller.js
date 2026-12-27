@@ -1,8 +1,15 @@
 "use strict";
 
 const { sql, config, isSqlite } = require("../config/database");
+const { responderErrorInterno } = require("../utils/http-error");
 const { neurona } = require("../core/neurona");
 const { redondearMoneda, errorHttp, validarPagoManual } = require("../services/pagos.service");
+
+function cantidadValida(valor, maxDecimales = 3) {
+    if (!Number.isFinite(valor) || valor <= 0) return false;
+    const factor = 10 ** maxDecimales;
+    return Math.abs(valor * factor - Math.round(valor * factor)) < 1e-6;
+}
 
 async function crearFactura(req, res) {
 
@@ -78,7 +85,7 @@ async function crearFactura(req, res) {
         });
     }
 
-    const codigos = new Set();
+    const clavesItems = new Set();
     const productosNormalizados = [];
 
     for (const producto of productos) {
@@ -86,26 +93,36 @@ async function crearFactura(req, res) {
         const descuentoProducto = producto && producto.descuentoPorcentaje !== undefined
             ? Number(producto.descuentoPorcentaje)
             : 0;
+        const idVariante = producto && producto.idVariante !== undefined && producto.idVariante !== null && producto.idVariante !== ""
+            ? Number(producto.idVariante)
+            : null;
 
         if (
             !producto ||
             typeof producto.codigo !== "string" ||
             producto.codigo.trim() === "" ||
-            !Number.isInteger(producto.cantidad) ||
-            producto.cantidad <= 0 ||
+            !cantidadValida(producto.cantidad) ||
             !Number.isFinite(descuentoProducto) ||
             descuentoProducto < 0 ||
             descuentoProducto > 100 ||
-            codigos.has(producto.codigo)
+            (idVariante !== null && (!Number.isInteger(idVariante) || idVariante <= 0))
         ) {
             return res.status(400).json({
                 mensaje: "Los productos, cantidades o descuentos no son válidos."
             });
         }
 
-        codigos.add(producto.codigo);
+        const claveItem = `${producto.codigo.trim()}::${idVariante || 0}`;
+        if (clavesItems.has(claveItem)) {
+            return res.status(400).json({
+                mensaje: "No podés repetir el mismo producto/variante en dos líneas."
+            });
+        }
+
+        clavesItems.add(claveItem);
         productosNormalizados.push({
             codigo: producto.codigo.trim(),
+            idVariante,
             cantidad: producto.cantidad,
             descuentoPorcentaje: descuentoProducto
         });
@@ -131,7 +148,7 @@ async function crearFactura(req, res) {
         const pool = await sql.connect(config);
 
         transaccion = new sql.Transaction(pool);
-        await transaccion.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+        await transaccion.begin(isSqlite ? undefined : sql.ISOLATION_LEVEL.SERIALIZABLE);
 
         // Reintento: devolver la factura ya registrada sin duplicar nada
         if (clave) {
@@ -199,6 +216,7 @@ async function crearFactura(req, res) {
                     SELECT
                         Nombre,
                         Precio,
+                        COALESCE(Costo, 0) AS Costo,
                         Stock,
                         Activo
                     FROM Productos WITH (UPDLOCK, HOLDLOCK)
@@ -227,6 +245,26 @@ async function crearFactura(req, res) {
                 );
             }
 
+            if (producto.idVariante) {
+                const resVar = await new sql.Request(transaccion)
+                    .input("idVar", sql.Int, producto.idVariante)
+                    .input("codigo", sql.VarChar(29), producto.codigo)
+                    .query(`
+                        SELECT IdVariante, Talla, Color, Stock
+                        FROM ProductoVariantes WITH (UPDLOCK, HOLDLOCK)
+                        WHERE IdVariante = @idVar AND CodigoProducto = @codigo
+                    `);
+                if (resVar.recordset.length === 0) {
+                    throw errorHttp(`La variante seleccionada no pertenece a ${datos.Nombre}.`, 400);
+                }
+                const varRow = resVar.recordset[0];
+                if (Number(varRow.Stock) < producto.cantidad) {
+                    throw errorHttp(
+                        `Stock insuficiente de ${datos.Nombre} (${[varRow.Talla, varRow.Color].filter(Boolean).join(" / ")}). Disponible: ${varRow.Stock}.`
+                    );
+                }
+            }
+
             const precio = Number(datos.Precio);
             const subtotalLinea = redondearMoneda(precio * producto.cantidad);
             const descuentoLinea = redondearMoneda(
@@ -240,9 +278,11 @@ async function crearFactura(req, res) {
 
             detalle.push({
                 codigo: producto.codigo,
+                idVariante: producto.idVariante || null,
                 nombre: datos.Nombre,
                 cantidad: producto.cantidad,
                 precio,
+                costoUnitario: Number(datos.Costo || 0),
                 subtotal: subtotalLinea,
                 descuento: descuentoLinea
             });
@@ -361,16 +401,18 @@ async function crearFactura(req, res) {
             await new sql.Request(transaccion)
                 .input("idFactura", sql.Int, idFactura)
                 .input("codigo", sql.VarChar(29), item.codigo)
-                .input("cantidad", sql.Int, item.cantidad)
+                .input("cantidad", sql.Decimal(12, 3), item.cantidad)
                 .input("precio", sql.Decimal(10, 2), item.precio)
                 .input("descuento", sql.Decimal(12, 2), item.descuento)
+                .input("idVariante", sql.Int, item.idVariante)
+                .input("costoUnitario", sql.Decimal(12, 2), item.costoUnitario)
                 .query(`
                     INSERT INTO DetalleFactura
                         (IdFactura, CodigoProducto, Cantidad,
-                         PrecioUnitario, DescuentoAplicado)
+                         PrecioUnitario, DescuentoAplicado, IdVariante, CostoUnitario)
                     VALUES
                         (@idFactura, @codigo, @cantidad,
-                         @precio, @descuento)
+                         @precio, @descuento, @idVariante, @costoUnitario)
                 `);
         }
 
@@ -379,7 +421,7 @@ async function crearFactura(req, res) {
 
             const stock = await new sql.Request(transaccion)
                 .input("codigo", sql.VarChar(29), item.codigo)
-                .input("cantidad", sql.Int, item.cantidad)
+                .input("cantidad", sql.Decimal(12, 3), item.cantidad)
                 .query(isSqlite ? `
                     UPDATE Productos
                     SET Stock = Stock - @cantidad
@@ -408,24 +450,42 @@ async function crearFactura(req, res) {
             const stockAnterior = Number(stock.recordset[0].StockAnterior);
             const stockNuevo = Number(stock.recordset[0].StockNuevo);
 
+            if (item.idVariante) {
+                const resVarUpd = await new sql.Request(transaccion)
+                    .input("idVar", sql.Int, item.idVariante)
+                    .input("cantidad", sql.Decimal(12, 3), item.cantidad)
+                    .query(`
+                        UPDATE ProductoVariantes
+                        SET Stock = Stock - @cantidad
+                        WHERE IdVariante = @idVar AND Stock >= @cantidad
+                    `);
+                if (!resVarUpd.rowsAffected || resVarUpd.rowsAffected[0] === 0) {
+                    throw errorHttp(
+                        `Stock insuficiente de la variante seleccionada para ${item.nombre}.`,
+                        409
+                    );
+                }
+            }
+
             await new sql.Request(transaccion)
                 .input("codigo", sql.VarChar(29), item.codigo)
                 .input("tipo", sql.VarChar(20), "Salida")
-                .input("cantidad", sql.Int, item.cantidad)
-                .input("anterior", sql.Int, stockAnterior)
-                .input("nuevo", sql.Int, stockNuevo)
+                .input("cantidad", sql.Decimal(12, 3), item.cantidad)
+                .input("anterior", sql.Decimal(12, 3), stockAnterior)
+                .input("nuevo", sql.Decimal(12, 3), stockNuevo)
                 .input("motivo", sql.VarChar(255), `Venta factura N° ${idFactura}`)
                 .input("usuario", sql.Int, req.usuario.id)
                 .input("factura", sql.Int, idFactura)
+                .input("idVariante", sql.Int, item.idVariante)
                 .query(`
                     INSERT INTO MovimientosInventario
                         (CodigoProducto, TipoMovimiento, Cantidad,
                          StockAnterior, StockNuevo, Motivo,
-                         IdUsuario, IdFactura)
+                         IdUsuario, IdFactura, IdVariante)
                     VALUES
                         (@codigo, @tipo, @cantidad,
                          @anterior, @nuevo, @motivo,
-                         @usuario, @factura)
+                         @usuario, @factura, @idVariante)
                 `);
         }
 
@@ -457,10 +517,17 @@ async function crearFactura(req, res) {
 
         await transaccion.commit();
 
+        const efectivoAplicado = redondearMoneda(
+            pagosNormalizados
+                .filter(p => p.metodo === "Efectivo")
+                .reduce((acc, p) => acc + p.monto, 0)
+        );
+
         neurona.emitir("factura:emitida", {
             idFactura,
             total,
             estado,
+            efectivoAplicado,
             productos: Array.isArray(productos) ? productos.map(p => p.codigo) : []
         }, { origen: "facturas.controller", idUsuario: req.usuario?.id });
 
@@ -580,6 +647,10 @@ async function obtenerDetalleFactura(req, res) {
                 SELECT
                     d.IdFactura,
                     d.CodigoProducto,
+                    d.IdVariante,
+                    pv.Talla,
+                    pv.Color,
+                    pv.SKU,
                     p.Nombre AS Producto,
                     d.Cantidad,
                     d.PrecioUnitario,
@@ -591,6 +662,8 @@ async function obtenerDetalleFactura(req, res) {
                 FROM DetalleFactura d
                 INNER JOIN Productos p
                     ON d.CodigoProducto = p.CodigoProducto
+                LEFT JOIN ProductoVariantes pv
+                    ON d.IdVariante = pv.IdVariante
                 WHERE d.IdFactura = @idFactura
                 ORDER BY ${isSqlite ? "d.IdDetalle" : "d.IdDeatlle"} ASC
             `);
@@ -662,6 +735,10 @@ async function obtenerFacturaCompleta(req, res) {
             .query(`
                 SELECT
                     d.CodigoProducto,
+                    d.IdVariante,
+                    pv.Talla,
+                    pv.Color,
+                    pv.SKU,
                     p.Nombre AS Producto,
                     d.Cantidad,
                     d.PrecioUnitario,
@@ -673,6 +750,8 @@ async function obtenerFacturaCompleta(req, res) {
                 FROM DetalleFactura d
                 INNER JOIN Productos p
                     ON d.CodigoProducto = p.CodigoProducto
+                LEFT JOIN ProductoVariantes pv
+                    ON d.IdVariante = pv.IdVariante
                 WHERE d.IdFactura = @idFactura
                 ORDER BY ${isSqlite ? "d.IdDetalle" : "d.IdDeatlle"} ASC
             `);
@@ -742,7 +821,7 @@ async function anularFactura(req, res) {
         const pool = await sql.connect(config);
 
         transaccion = new sql.Transaction(pool);
-        await transaccion.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+        await transaccion.begin(isSqlite ? undefined : sql.ISOLATION_LEVEL.SERIALIZABLE);
 
         const factura = await new sql.Request(transaccion)
             .input("idFactura", sql.Int, idFactura)
@@ -768,6 +847,7 @@ async function anularFactura(req, res) {
             .query(`
                 SELECT
                     d.CodigoProducto,
+                    d.IdVariante,
                     p.Nombre,
                     d.Cantidad
                 FROM DetalleFactura d
@@ -780,7 +860,7 @@ async function anularFactura(req, res) {
 
             const stock = await new sql.Request(transaccion)
                 .input("codigo", sql.VarChar(29), item.CodigoProducto)
-                .input("cantidad", sql.Int, item.Cantidad)
+                .input("cantidad", sql.Decimal(12, 3), item.Cantidad)
                 .query(isSqlite ? `
                     UPDATE Productos
                     SET Stock = Stock + @cantidad
@@ -802,27 +882,50 @@ async function anularFactura(req, res) {
                 );
             }
 
+            if (item.IdVariante) {
+                await new sql.Request(transaccion)
+                    .input("idVar", sql.Int, item.IdVariante)
+                    .input("cantidad", sql.Decimal(12, 3), item.Cantidad)
+                    .query(`
+                        UPDATE ProductoVariantes
+                        SET Stock = Stock + @cantidad
+                        WHERE IdVariante = @idVar
+                    `);
+            }
+
             await new sql.Request(transaccion)
                 .input("codigo", sql.VarChar(29), item.CodigoProducto)
                 .input("tipo", sql.VarChar(20), "Entrada")
-                .input("cantidad", sql.Int, item.Cantidad)
-                .input("anterior", sql.Int, stock.recordset[0].StockAnterior)
-                .input("nuevo", sql.Int, stock.recordset[0].StockNuevo)
+                .input("cantidad", sql.Decimal(12, 3), item.Cantidad)
+                .input("anterior", sql.Decimal(12, 3), stock.recordset[0].StockAnterior)
+                .input("nuevo", sql.Decimal(12, 3), stock.recordset[0].StockNuevo)
                 .input("motivo", sql.VarChar(255), `Anulación factura N° ${idFactura}`)
                 .input("observaciones", sql.NVarChar(255), motivo)
                 .input("usuario", sql.Int, req.usuario.id)
                 .input("factura", sql.Int, idFactura)
+                .input("idVariante", sql.Int, item.IdVariante || null)
                 .query(`
                     INSERT INTO MovimientosInventario
                         (CodigoProducto, TipoMovimiento, Cantidad,
                          StockAnterior, StockNuevo, Motivo,
-                         Observaciones, IdUsuario, IdFactura)
+                         Observaciones, IdUsuario, IdFactura, IdVariante)
                     VALUES
                         (@codigo, @tipo, @cantidad,
                          @anterior, @nuevo, @motivo,
-                         @observaciones, @usuario, @factura)
+                         @observaciones, @usuario, @factura, @idVariante)
                 `);
         }
+
+        const resEfectivoAnulado = await new sql.Request(transaccion)
+            .input("idFactura", sql.Int, idFactura)
+            .query(`
+                SELECT COALESCE(SUM(Monto), 0) AS TotalEfectivo
+                FROM dbo.Pagos
+                WHERE IdFactura = @idFactura
+                  AND Metodo = 'Efectivo'
+                  AND Estado IN ('Registrado', 'Verificado')
+            `);
+        const totalEfectivoAnulado = redondearMoneda(resEfectivoAnulado.recordset[0]?.TotalEfectivo || 0);
 
         await new sql.Request(transaccion)
             .input("idFactura", sql.Int, idFactura)
@@ -834,6 +937,36 @@ async function anularFactura(req, res) {
                 END
                 WHERE IdFactura = @idFactura
                   AND Estado IN ('Registrado', 'Verificado')
+            `);
+
+        if (totalEfectivoAnulado > 0) {
+            const resTurnoAbierto = await new sql.Request(transaccion).query(`
+                SELECT TOP 1 IdTurno FROM dbo.TurnosCaja WHERE Estado = 'Abierto' ORDER BY IdTurno DESC
+            `);
+            if (resTurnoAbierto.recordset.length > 0) {
+                await new sql.Request(transaccion)
+                    .input("idTurno", sql.Int, resTurnoAbierto.recordset[0].IdTurno)
+                    .input("concepto", sql.NVarChar(150), `Anulación Factura #${idFactura}`.slice(0, 150))
+                    .input("monto", sql.Decimal(12, 2), totalEfectivoAnulado)
+                    .input("idFactura", sql.Int, idFactura)
+                    .input("idUsuario", sql.Int, req.usuario.id)
+                    .input("obs", sql.NVarChar(255), motivo)
+                    .query(`
+                        INSERT INTO dbo.MovimientosCaja (IdTurno, Tipo, Concepto, Monto, Metodo, IdFactura, IdUsuario, Observaciones)
+                        VALUES (@idTurno, 'Egreso', @concepto, @monto, 'Efectivo', @idFactura, @idUsuario, @obs)
+                    `);
+            }
+        }
+
+        await new sql.Request(transaccion)
+            .input("idFactura", sql.Int, idFactura)
+            .input("fechaAct", sql.DateTime2, new Date())
+            .query(`
+                UPDATE dbo.Envios
+                SET Estado = 'Cancelado',
+                    FechaActualizacion = @fechaAct
+                WHERE IdFactura = @idFactura
+                  AND Estado NOT IN ('Entregado', 'Cancelado')
             `);
 
         await new sql.Request(transaccion)
@@ -936,8 +1069,7 @@ async function actualizarFactura(req, res) {
             !producto ||
             typeof producto.codigo !== "string" ||
             producto.codigo.trim() === "" ||
-            !Number.isInteger(producto.cantidad) ||
-            producto.cantidad <= 0 ||
+            !cantidadValida(producto.cantidad) ||
             !Number.isFinite(descuentoProducto) ||
             descuentoProducto < 0 ||
             descuentoProducto > 100 ||
@@ -1124,7 +1256,7 @@ async function actualizarFactura(req, res) {
             await new sql.Request(transaccion)
                 .input("idFactura", sql.Int, idFactura)
                 .input("codigo", sql.VarChar(29), item.codigo)
-                .input("cantidad", sql.Int, item.cantidad)
+                .input("cantidad", sql.Decimal(12, 3), item.cantidad)
                 .input("precio", sql.Decimal(10, 2), item.precio)
                 .input("descuento", sql.Decimal(12, 2), item.descuento)
                 .query(`
@@ -1134,7 +1266,7 @@ async function actualizarFactura(req, res) {
 
             const stock = await new sql.Request(transaccion)
                 .input("codigo", sql.VarChar(29), item.codigo)
-                .input("cantidad", sql.Int, item.cantidad)
+                .input("cantidad", sql.Decimal(12, 3), item.cantidad)
                 .query(isSqlite ? `
                     UPDATE Productos
                     SET Stock = Stock - @cantidad
@@ -1154,9 +1286,9 @@ async function actualizarFactura(req, res) {
             await new sql.Request(transaccion)
                 .input("codigo", sql.VarChar(29), item.codigo)
                 .input("tipo", sql.VarChar(20), "Salida")
-                .input("cantidad", sql.Int, item.cantidad)
-                .input("anterior", sql.Int, stock.recordset[0].StockAnterior)
-                .input("nuevo", sql.Int, stock.recordset[0].StockNuevo)
+                .input("cantidad", sql.Decimal(12, 3), item.cantidad)
+                .input("anterior", sql.Decimal(12, 3), stock.recordset[0].StockAnterior)
+                .input("nuevo", sql.Decimal(12, 3), stock.recordset[0].StockNuevo)
                 .input("motivo", sql.VarChar(255), `Edición factura N° ${idFactura}`)
                 .input("usuario", sql.Int, req.usuario.id)
                 .input("factura", sql.Int, idFactura)
@@ -1229,11 +1361,211 @@ async function actualizarFactura(req, res) {
     }
 }
 
+async function listarDevolucionesFactura(req, res) {
+    try {
+        const idFactura = Number(req.params.id);
+        if (!Number.isInteger(idFactura) || idFactura <= 0) {
+            return res.status(400).json({ mensaje: "ID de factura inválido." });
+        }
+        const pool = await sql.connect(config);
+        const resDev = await pool.request()
+            .input("idFactura", sql.Int, idFactura)
+            .query(`
+                SELECT d.*, dd.CodigoProducto, dd.Cantidad, dd.PrecioUnitario, dd.Subtotal, p.Nombre AS ProductoNombre
+                FROM dbo.Devoluciones d
+                INNER JOIN dbo.DetalleDevolucion dd ON d.IdDevolucion = dd.IdDevolucion
+                LEFT JOIN dbo.Productos p ON dd.CodigoProducto = p.CodigoProducto
+                WHERE d.IdFactura = @idFactura
+                ORDER BY d.IdDevolucion DESC
+            `);
+        res.json(resDev.recordset || []);
+    } catch (error) {
+        return responderErrorInterno(res, "No se pudieron obtener las devoluciones", error);
+    }
+}
+
+async function registrarDevolucionParcial(req, res) {
+    const idFactura = Number(req.params.id);
+    const motivo = typeof req.body?.motivo === "string" ? req.body.motivo.trim().slice(0, 255) : "";
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+
+    if (!Number.isInteger(idFactura) || idFactura <= 0 || !motivo || items.length === 0) {
+        return res.status(400).json({
+            mensaje: "Indicá el motivo y al menos un producto a devolver."
+        });
+    }
+
+    let transaccion;
+    try {
+        const pool = await sql.connect(config);
+        transaccion = new sql.Transaction(pool);
+        await transaccion.begin();
+
+        const resFac = await new sql.Request(transaccion)
+            .input("id", sql.Int, idFactura)
+            .query("SELECT IdFactura, Estado FROM dbo.Facturas WHERE IdFactura = @id");
+
+        if (resFac.recordset.length === 0) {
+            await transaccion.rollback();
+            return res.status(404).json({ mensaje: "Factura no encontrada." });
+        }
+        if (resFac.recordset[0].Estado === "Anulada") {
+            await transaccion.rollback();
+            return res.status(400).json({ mensaje: "No se pueden devolver ítems de una factura anulada." });
+        }
+
+        const resDet = await new sql.Request(transaccion)
+            .input("id", sql.Int, idFactura)
+            .query("SELECT CodigoProducto, IdVariante, Cantidad, PrecioUnitario FROM dbo.DetalleFactura WHERE IdFactura = @id");
+
+        const resDevPrev = await new sql.Request(transaccion)
+            .input("id", sql.Int, idFactura)
+            .query(`
+                SELECT dd.CodigoProducto, COALESCE(dd.IdVariante, 0) AS IdVarKey, COALESCE(SUM(dd.Cantidad), 0) AS YaDevuelto
+                FROM dbo.DetalleDevolucion dd
+                INNER JOIN dbo.Devoluciones d ON dd.IdDevolucion = d.IdDevolucion
+                WHERE d.IdFactura = @id
+                GROUP BY dd.CodigoProducto, COALESCE(dd.IdVariante, 0)
+            `);
+
+        const devueltosMap = new Map();
+        for (const row of resDevPrev.recordset) {
+            devueltosMap.set(`${row.CodigoProducto}::${row.IdVarKey}`, Number(row.YaDevuelto || 0));
+        }
+
+        const vendidosMap = new Map();
+        for (const row of resDet.recordset) {
+            const idVar = row.IdVariante ? Number(row.IdVariante) : 0;
+            const clave = `${row.CodigoProducto}::${idVar}`;
+            const yaDevuelto = devueltosMap.get(clave) || 0;
+            const disponible = Math.round((Number(row.Cantidad) - yaDevuelto) * 1000) / 1000;
+            vendidosMap.set(clave, {
+                codigo: row.CodigoProducto,
+                idVariante: idVar || null,
+                cantidadVendida: Number(row.Cantidad),
+                disponible: disponible > 0 ? disponible : 0,
+                precio: Number(row.PrecioUnitario)
+            });
+        }
+
+        let montoDevuelto = 0;
+        const itemsValidos = [];
+        for (const it of items) {
+            const codigo = typeof it?.codigo === "string" ? it.codigo.trim() : "";
+            const idVarReq = it?.idVariante ? Number(it.idVariante) : 0;
+            const cant = Number(it?.cantidad);
+            let vendido = vendidosMap.get(`${codigo}::${idVarReq}`);
+            if (!vendido && !idVarReq) {
+                for (const v of vendidosMap.values()) {
+                    if (v.codigo === codigo && v.disponible > 0) {
+                        vendido = v;
+                        break;
+                    }
+                }
+            }
+            if (!vendido || !cantidadValida(cant) || cant > vendido.disponible) {
+                await transaccion.rollback();
+                return res.status(400).json({
+                    mensaje: `Cantidad inválida para devolver del producto ${codigo} (disponible: ${vendido ? vendido.disponible : 0}).`
+                });
+            }
+            vendido.disponible = Math.round((vendido.disponible - cant) * 1000) / 1000;
+            const sub = redondearMoneda(cant * vendido.precio);
+            montoDevuelto = redondearMoneda(montoDevuelto + sub);
+            itemsValidos.push({ codigo, idVariante: vendido.idVariante, cantidad: cant, precio: vendido.precio, subtotal: sub });
+        }
+
+        const qDev = isSqlite
+            ? "INSERT INTO Devoluciones (IdFactura, Motivo, MontoDevuelto, IdUsuario) VALUES (@idFac, @motivo, @monto, @idUser) RETURNING IdDevolucion"
+            : "INSERT INTO dbo.Devoluciones (IdFactura, Motivo, MontoDevuelto, IdUsuario) OUTPUT INSERTED.IdDevolucion VALUES (@idFac, @motivo, @monto, @idUser)";
+
+        const insDev = await new sql.Request(transaccion)
+            .input("idFac", sql.Int, idFactura)
+            .input("motivo", sql.NVarChar(255), motivo)
+            .input("monto", sql.Decimal(12, 2), montoDevuelto)
+            .input("idUser", sql.Int, req.usuario.id)
+            .query(qDev);
+
+        const idDevolucion = insDev.recordset[0].IdDevolucion;
+
+        for (const it of itemsValidos) {
+            await new sql.Request(transaccion)
+                .input("idDev", sql.Int, idDevolucion)
+                .input("cod", sql.VarChar(20), it.codigo)
+                .input("idVar", sql.Int, it.idVariante)
+                .input("cant", sql.Decimal(12, 3), it.cantidad)
+                .input("precio", sql.Decimal(12, 2), it.precio)
+                .input("sub", sql.Decimal(12, 2), it.subtotal)
+                .query(`
+                    INSERT INTO dbo.DetalleDevolucion (IdDevolucion, CodigoProducto, IdVariante, Cantidad, PrecioUnitario, Subtotal)
+                    VALUES (@idDev, @cod, @idVar, @cant, @precio, @sub)
+                `);
+
+            const resProd = await new sql.Request(transaccion)
+                .input("cod", sql.VarChar(20), it.codigo)
+                .query("SELECT Stock FROM dbo.Productos WHERE CodigoProducto = @cod");
+            const stockAnt = Number(resProd.recordset[0]?.Stock || 0);
+            const stockNvo = Math.round((stockAnt + it.cantidad) * 1000) / 1000;
+
+            await new sql.Request(transaccion)
+                .input("cod", sql.VarChar(20), it.codigo)
+                .input("stock", sql.Decimal(12, 3), stockNvo)
+                .query("UPDATE dbo.Productos SET Stock = @stock WHERE CodigoProducto = @cod");
+
+            if (it.idVariante) {
+                await new sql.Request(transaccion)
+                    .input("idVar", sql.Int, it.idVariante)
+                    .input("cant", sql.Decimal(12, 3), it.cantidad)
+                    .query("UPDATE dbo.ProductoVariantes SET Stock = Stock + @cant WHERE IdVariante = @idVar");
+            }
+
+            await new sql.Request(transaccion)
+                .input("cod", sql.VarChar(20), it.codigo)
+                .input("cant", sql.Decimal(12, 3), it.cantidad)
+                .input("ant", sql.Decimal(12, 3), stockAnt)
+                .input("nvo", sql.Decimal(12, 3), stockNvo)
+                .input("motivo", sql.NVarChar(255), `Devolución parcial #${idDevolucion} (Factura #${idFactura}): ${motivo}`.slice(0, 255))
+                .input("user", sql.Int, req.usuario.id)
+                .input("idFac", sql.Int, idFactura)
+                .input("idVar", sql.Int, it.idVariante)
+                .query(`
+                    INSERT INTO dbo.MovimientosInventario (CodigoProducto, TipoMovimiento, Cantidad, StockAnterior, StockNuevo, Motivo, IdUsuario, IdFactura, IdVariante)
+                    VALUES (@cod, 'Devolucion', @cant, @ant, @nvo, @motivo, @user, @idFac, @idVar)
+                `);
+        }
+
+        await transaccion.commit();
+
+        neurona.emitir("factura:devolucion_registrada", {
+            idDevolucion,
+            idFactura,
+            montoDevuelto,
+            productos: itemsValidos.map(i => i.codigo)
+        }, { origen: "facturas.controller", idUsuario: req.usuario.id });
+
+        res.status(201).json({
+            mensaje: "Devolución parcial registrada y stock restaurado.",
+            idDevolucion,
+            montoDevuelto
+        });
+    } catch (error) {
+        if (transaccion) {
+            try { await transaccion.rollback(); } catch (_) {}
+        }
+        if (error && error.status) {
+            return res.status(error.status).json({ mensaje: error.message });
+        }
+        return responderErrorInterno(res, "No se pudo registrar la devolución", error);
+    }
+}
+
 module.exports = {
     crearFactura,
     actualizarFactura,
     listarFacturas,
     obtenerDetalleFactura,
     obtenerFacturaCompleta,
-    anularFactura
+    anularFactura,
+    listarDevolucionesFactura,
+    registrarDevolucionParcial
 };

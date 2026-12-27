@@ -18,6 +18,9 @@ const chkEsCliente = document.getElementById("socioEsCliente");
 const chkEsProveedor = document.getElementById("socioEsProveedor");
 const chkEsEmpleado = document.getElementById("socioEsEmpleado");
 
+const clientZona = document.getElementById("clientZona");
+const clientReferencia = document.getElementById("clientReferencia");
+
 // Ventana de detalle y opciones del socio
 const socioOpcionesModal = document.getElementById("socioOpcionesModal");
 const closeSocioOpciones = document.querySelector(".close-socio-opciones");
@@ -27,6 +30,9 @@ const socioOpcionesBadges = document.getElementById("socioOpcionesBadges");
 const socioOpcionesTelefono = document.getElementById("socioOpcionesTelefono");
 const socioOpcionesCorreo = document.getElementById("socioOpcionesCorreo");
 const socioOpcionesDireccion = document.getElementById("socioOpcionesDireccion");
+const socioOpcionesZona = document.getElementById("socioOpcionesZona");
+const socioOpcionesReferencia = document.getElementById("socioOpcionesReferencia");
+const btnSocioOpcionMapa = document.getElementById("btnSocioOpcionMapa");
 const btnSocioOpcionEditar = document.getElementById("btnSocioOpcionEditar");
 const btnSocioOpcionFacturar = document.getElementById("btnSocioOpcionFacturar");
 const btnSocioOpcionEliminar = document.getElementById("btnSocioOpcionEliminar");
@@ -75,6 +81,27 @@ function abrirModalOpcionesSocio(socio, fila) {
     if (socioOpcionesTelefono) socioOpcionesTelefono.textContent = socio.Telefono || "-";
     if (socioOpcionesCorreo) socioOpcionesCorreo.textContent = socio.Correo || "No registrado";
     if (socioOpcionesDireccion) socioOpcionesDireccion.textContent = socio.Direccion || "No registrada";
+    if (socioOpcionesZona) socioOpcionesZona.textContent = socio.ZonaBarrio || "No registrada";
+    if (socioOpcionesReferencia) socioOpcionesReferencia.textContent = socio.ReferenciaUbicacion || "No registrada";
+
+    const tieneUbicacion =
+        socio.Latitud !== null && socio.Latitud !== undefined && socio.Latitud !== "" &&
+        socio.Longitud !== null && socio.Longitud !== undefined && socio.Longitud !== "" &&
+        Number.isFinite(Number(socio.Latitud)) &&
+        Number.isFinite(Number(socio.Longitud));
+
+    if (btnSocioOpcionMapa) {
+        btnSocioOpcionMapa.style.display = tieneUbicacion ? "flex" : "none";
+
+        if (tieneUbicacion) {
+            const lat = encodeURIComponent(socio.Latitud);
+            const lng = encodeURIComponent(socio.Longitud);
+            btnSocioOpcionMapa.href =
+                `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+        } else {
+            btnSocioOpcionMapa.removeAttribute("href");
+        }
+    }
 
     if (socioOpcionesBadges) {
         socioOpcionesBadges.innerHTML = "";
@@ -99,6 +126,11 @@ openClientModal.addEventListener("click", function () {
     originalClientId = null;
     clientForm.reset();
     if (socioModalTitulo) socioModalTitulo.textContent = "Agregar socio";
+    const clientIdInput = document.getElementById("clientId");
+    if (clientIdInput) {
+        clientIdInput.readOnly = true;
+        clientIdInput.placeholder = "Automático al guardar";
+    }
     if (chkEsCliente) chkEsCliente.checked = true;
     if (chkEsProveedor) chkEsProveedor.checked = false;
     if (chkEsEmpleado) chkEsEmpleado.checked = false;
@@ -270,14 +302,16 @@ clientForm.addEventListener("submit", async function (event) {
     const phone = document.getElementById("clientPhone").value.trim();
     const email = document.getElementById("clientEmail").value.trim();
     const address = document.getElementById("clientAddress").value.trim();
+    const zonaBarrio = clientZona ? clientZona.value.trim() : "";
+    const referenciaUbicacion = clientReferencia ? clientReferencia.value.trim() : "";
 
     const esCliente = chkEsCliente ? chkEsCliente.checked : true;
     const esProveedor = chkEsProveedor ? chkEsProveedor.checked : false;
     const esEmpleado = chkEsEmpleado ? chkEsEmpleado.checked : false;
 
-    if (!id || !name || !phone) {
+    if (!name) {
         SouvanicUI.notificar(
-            "Por favor, completá los campos obligatorios (ID, Nombre y Teléfono).",
+            "Por favor, completá el nombre del socio.",
             "warning"
         );
         return;
@@ -296,6 +330,11 @@ clientForm.addEventListener("submit", async function (event) {
         return;
     }
 
+    if (zonaBarrio.length > 100 || referenciaUbicacion.length > 255) {
+        SouvanicUI.notificar("La zona o la referencia de ubicación superan la longitud permitida.", "warning");
+        return;
+    }
+
     if (email) {
         const correoValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         if (!correoValido.test(email)) {
@@ -304,15 +343,17 @@ clientForm.addEventListener("submit", async function (event) {
         }
     }
 
-    const filas = clientBody.querySelectorAll("tr");
-    for (const fila of filas) {
-        const primeraCelda = fila.querySelector("td");
-        if (!primeraCelda || fila.children.length < 7) continue;
+    if (id) {
+        const filas = clientBody.querySelectorAll("tr");
+        for (const fila of filas) {
+            const primeraCelda = fila.querySelector("td");
+            if (!primeraCelda || fila.children.length < 7) continue;
 
-        const idExistente = primeraCelda.textContent.trim();
-        if (idExistente.toLowerCase() === id.toLowerCase() && fila !== editingClientRow) {
-            SouvanicUI.notificar("Ya existe un socio con ese ID.", "warning");
-            return;
+            const idExistente = primeraCelda.textContent.trim();
+            if (idExistente.toLowerCase() === id.toLowerCase() && fila !== editingClientRow) {
+                SouvanicUI.notificar("Ya existe un socio con ese ID.", "warning");
+                return;
+            }
         }
     }
 
@@ -334,6 +375,10 @@ clientForm.addEventListener("submit", async function (event) {
                 phone,
                 email,
                 address,
+                zonaBarrio: zonaBarrio || null,
+                referenciaUbicacion: referenciaUbicacion || null,
+                latitud: null,
+                longitud: null,
                 esCliente,
                 esProveedor,
                 esEmpleado
@@ -393,11 +438,17 @@ if (btnSocioOpcionEditar) {
         cerrarModalOpcionesSocio();
 
         if (socioModalTitulo) socioModalTitulo.textContent = "Editar socio";
-        document.getElementById("clientId").value = socio.IdCliente || "";
+        const clientIdInput = document.getElementById("clientId");
+        if (clientIdInput) {
+            clientIdInput.value = socio.IdCliente || "";
+            clientIdInput.readOnly = true;
+        }
         document.getElementById("clientName").value = socio.Nombre || "";
         document.getElementById("clientPhone").value = socio.Telefono || "";
         document.getElementById("clientEmail").value = socio.Correo || "";
         document.getElementById("clientAddress").value = socio.Direccion || "";
+        if (clientZona) clientZona.value = socio.ZonaBarrio || "";
+        if (clientReferencia) clientReferencia.value = socio.ReferenciaUbicacion || "";
 
         if (chkEsCliente) chkEsCliente.checked = Boolean(socio.EsCliente);
         if (chkEsProveedor) chkEsProveedor.checked = Boolean(socio.EsProveedor);

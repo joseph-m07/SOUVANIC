@@ -2737,4 +2737,80 @@ document.addEventListener("DOMContentLoaded", function() {
 
     cargarProductosInventario();
     cargarHistorialInventario();
+    cargarLotesInventario();
+});
+
+async function cargarLotesInventario() {
+    const tbody = document.getElementById("lotesVencimientoBody");
+    const btnNuevo = document.getElementById("btnAbrirNuevoLote");
+    if (btnNuevo && typeof esAdministrador === "function" && !esAdministrador()) {
+        btnNuevo.hidden = true;
+    }
+    if (!tbody) return;
+    try {
+        const res = await fetchAutenticado("/catalogo/lotes");
+        if (!res.ok) throw new Error("No se pudieron cargar los lotes");
+        const lotes = await res.json();
+        tbody.innerHTML = "";
+        if (!Array.isArray(lotes) || lotes.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="6" class="texto-secundario">No hay lotes registrados.</td></tr>`;
+            return;
+        }
+        lotes.forEach(l => {
+            const tr = document.createElement("tr");
+            const badgeCls = l.estadoVencimiento === "Vencido"
+                ? "stock-agotado"
+                : l.estadoVencimiento === "Por vencer"
+                    ? "stock-bajo"
+                    : "badge-activo";
+            tr.innerHTML = `
+                <td><code>${String(l.CodigoProducto || "").replace(/</g, "&lt;")}</code></td>
+                <td><strong>${String(l.ProductoNombre || l.CodigoProducto || "").replace(/</g, "&lt;")}</strong></td>
+                <td>${String(l.NumeroLote || "").replace(/</g, "&lt;")}</td>
+                <td>${String(l.FechaVencimiento || "").slice(0, 10)}</td>
+                <td>${Number(l.Cantidad || 0)}</td>
+                <td><span class="${badgeCls}">${String(l.estadoVencimiento || "Vigente")}</span></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (err) {
+        console.error("Error al cargar lotes:", err);
+        tbody.innerHTML = `<tr><td colspan="6" class="celda-error">No se pudieron cargar los lotes.</td></tr>`;
+    }
+}
+
+document.getElementById("btnAbrirNuevoLote")?.addEventListener("click", () => {
+    document.getElementById("modalNuevoLote")?.classList.add("active");
+});
+
+document.getElementById("cerrarModalLote")?.addEventListener("click", () => {
+    document.getElementById("modalNuevoLote")?.classList.remove("active");
+});
+
+document.getElementById("cancelarNuevoLote")?.addEventListener("click", () => {
+    document.getElementById("modalNuevoLote")?.classList.remove("active");
+});
+
+document.getElementById("formNuevoLote")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const codigoProducto = document.getElementById("loteCodigoProducto").value.trim();
+    const numeroLote = document.getElementById("loteNumero").value.trim();
+    const fechaVencimiento = document.getElementById("loteFechaVencimiento").value;
+    const cantidad = Number(document.getElementById("loteCantidad").value);
+
+    try {
+        const res = await fetchAutenticado("/catalogo/lotes", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ codigoProducto, numeroLote, fechaVencimiento, cantidad })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.mensaje || "No se pudo registrar el lote.");
+        SouvanicUI.notificar("Lote registrado correctamente.", "success");
+        document.getElementById("formNuevoLote").reset();
+        document.getElementById("modalNuevoLote")?.classList.remove("active");
+        cargarLotesInventario();
+    } catch (err) {
+        SouvanicUI.notificar(err.message, "error");
+    }
 });

@@ -6,6 +6,34 @@
 
 document.addEventListener("DOMContentLoaded", () => {
 
+    const nav = document.querySelector(".sidebar nav");
+    if (nav) {
+        const esAdmin = typeof esAdministrador === "function" ? esAdministrador() : false;
+        const modulosExtra = [
+            { href: "caja.html", icono: "bi-cash-coin", texto: "Caja", soloAdmin: false },
+            { href: "delivery.html", icono: "bi-truck", texto: "Delivery", soloAdmin: false },
+            { href: "compras.html", icono: "bi-bag-plus", texto: "Compras", soloAdmin: true },
+            { href: "gastos.html", icono: "bi-wallet2", texto: "Gastos", soloAdmin: false },
+            { href: "cobranza.html", icono: "bi-journal-check", texto: "Cobranza", soloAdmin: false },
+            { href: "reportes.html", icono: "bi-graph-up-arrow", texto: "Reportes", soloAdmin: true },
+            { href: "configuracion.html", icono: "bi-gear", texto: "Configuración", soloAdmin: true }
+        ];
+        const ancla = nav.querySelector('a[href="inventario.html"]') || nav.querySelector(".sidebar-bottom");
+        modulosExtra.forEach(mod => {
+            if (mod.soloAdmin && !esAdmin) return;
+            if (!nav.querySelector(`a[href="${mod.href}"]`)) {
+                const a = document.createElement("a");
+                a.href = mod.href;
+                a.innerHTML = `<i class="bi ${mod.icono}"></i> ${mod.texto}`;
+                if (ancla) {
+                    nav.insertBefore(a, ancla);
+                } else {
+                    nav.appendChild(a);
+                }
+            }
+        });
+    }
+
     const paginaActual = window.location.pathname
         .split("/")
         .pop()

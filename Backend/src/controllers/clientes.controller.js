@@ -1,6 +1,7 @@
 "use strict";
 
 const { sql, config } = require("../config/database");
+const { responderErrorInterno } = require("../utils/http-error");
 const { neurona } = require("../core/neurona");
 
 function normalizarClasificacion(body = {}) {
@@ -21,6 +22,53 @@ function normalizarClasificacion(body = {}) {
         esCliente: Boolean(body.esCliente),
         esProveedor: Boolean(body.esProveedor),
         esEmpleado: Boolean(body.esEmpleado)
+    };
+}
+
+function normalizarUbicacion(body = {}) {
+    const latitudEnviada = body.latitud !== undefined && body.latitud !== null && body.latitud !== "";
+    const longitudEnviada = body.longitud !== undefined && body.longitud !== null && body.longitud !== "";
+
+    if (latitudEnviada !== longitudEnviada) {
+        return {
+            error: "La ubicación debe incluir latitud y longitud juntas."
+        };
+    }
+
+    let latitud = null;
+    let longitud = null;
+
+    if (latitudEnviada && longitudEnviada) {
+        latitud = Number(body.latitud);
+        longitud = Number(body.longitud);
+
+        if (!Number.isFinite(latitud) || latitud < -90 || latitud > 90) {
+            return { error: "La latitud debe ser un número entre -90 y 90." };
+        }
+
+        if (!Number.isFinite(longitud) || longitud < -180 || longitud > 180) {
+            return { error: "La longitud debe ser un número entre -180 y 180." };
+        }
+    }
+
+    const zonaBarrio = typeof body.zonaBarrio === "string" ? body.zonaBarrio.trim() : "";
+    const referenciaUbicacion = typeof body.referenciaUbicacion === "string"
+        ? body.referenciaUbicacion.trim()
+        : "";
+
+    if (zonaBarrio.length > 100) {
+        return { error: "La zona o barrio no puede superar los 100 caracteres." };
+    }
+
+    if (referenciaUbicacion.length > 255) {
+        return { error: "La referencia de ubicación no puede superar los 255 caracteres." };
+    }
+
+    return {
+        latitud,
+        longitud,
+        zonaBarrio: zonaBarrio || null,
+        referenciaUbicacion: referenciaUbicacion || null
     };
 }
 
@@ -47,7 +95,11 @@ async function listarClientes(req, res) {
                 Direccion,
                 ISNULL(EsCliente, 1) AS EsCliente,
                 ISNULL(EsProveedor, 0) AS EsProveedor,
-                ISNULL(EsEmpleado, 0) AS EsEmpleado
+                ISNULL(EsEmpleado, 0) AS EsEmpleado,
+                Latitud,
+                Longitud,
+                ZonaBarrio,
+                ReferenciaUbicacion
             FROM Clientes
             ${filtro}
             ORDER BY Nombre ASC
@@ -55,38 +107,98 @@ async function listarClientes(req, res) {
 
         res.json(resultado.recordset);
     } catch (error) {
-        console.error("Error al obtener socios:", error);
-
-        res.status(500).json({
-            mensaje: "No se pudieron obtener los socios",
-            error: error.message
-        });
+        return responderErrorInterno(res, "No se pudieron obtener los socios", error);
     }
+}
+
+async function generarSiguienteIdCliente(pool) {
+    const resultado = await pool.request().query(`
+        SELECT IdCliente
+        FROM dbo.Clientes
+        WHERE IdCliente LIKE 'CLI-%'
+    `);
+
+    let maxNumero = 0;
+    const existentes = new Set();
+
+    for (const fila of resultado.recordset || []) {
+        const codigo = String(fila.IdCliente || "").trim();
+        if (!codigo) continue;
+        existentes.add(codigo.toUpperCase());
+
+        const match = /^CLI-(\d+)$/i.exec(codigo);
+        if (match) {
+            const num = Number.parseInt(match[1], 10);
+            if (Number.isFinite(num) && num > maxNumero) {
+                maxNumero = num;
+            }
+        }
+    }
+
+    let siguiente = maxNumero + 1;
+    let candidato = `CLI-${String(siguiente).padStart(4, "0")}`;
+    while (existentes.has(candidato) || candidato === "CONSUMIDOR-FINAL") {
+        siguiente += 1;
+        candidato = `CLI-${String(siguiente).padStart(4, "0")}`;
+    }
+
+    return candidato;
 }
 
 async function crearCliente(req, res) {
     try {
-        const { id, name, phone, email, address } = req.body;
+        const body = req.body || {};
+        const rawId = body.id ?? body.codigo ?? body.idCliente;
+        const rawName = body.name ?? body.nombre;
+        const rawPhone = body.phone ?? body.telefono;
+        const rawEmail = body.email ?? body.correo;
+        const rawAddress = body.address ?? body.direccion;
 
-        const idLimpio = typeof id === "string" ? id.trim() : "";
-        const nombreLimpio = typeof name === "string" ? name.trim() : "";
-        const telefonoLimpio = typeof phone === "string" ? phone.trim() : "";
-        const emailLimpio = typeof email === "string" ? email.trim() : "";
-        const direccionLimpia = typeof address === "string" ? address.trim() : "";
-        const { esCliente, esProveedor, esEmpleado } = normalizarClasificacion(req.body);
+        let idLimpio = typeof rawId === "string" ? rawId.trim() : "";
+        const nombreLimpio = typeof rawName === "string" ? rawName.trim() : "";
+        const telefonoLimpio = typeof rawPhone === "string" ? rawPhone.trim() : "";
+        const emailLimpio = typeof rawEmail === "string" ? rawEmail.trim() : "";
+        const direccionLimpia = typeof rawAddress === "string" ? rawAddress.trim() : "";
+        const { esCliente, esProveedor, esEmpleado } = normalizarClasificacion(body);
+        const ubicacion = normalizarUbicacion(body);
 
-        if (
-            !idLimpio ||
-            !nombreLimpio ||
-            !telefonoLimpio ||
-            idLimpio.length > 29 ||
-            nombreLimpio.length > 100 ||
-            telefonoLimpio.length > 20 ||
-            emailLimpio.length > 100 ||
-            direccionLimpia.length > 200
-        ) {
+        if (ubicacion.error) {
+            return res.status(400).json({ mensaje: ubicacion.error });
+        }
+
+        if (!nombreLimpio) {
             return res.status(400).json({
-                mensaje: "Datos del socio inválidos"
+                mensaje: "El nombre del socio es obligatorio."
+            });
+        }
+
+        if (idLimpio.length > 29) {
+            return res.status(400).json({
+                mensaje: "El ID o código del socio no puede superar los 29 caracteres."
+            });
+        }
+
+        if (nombreLimpio.length > 100) {
+            return res.status(400).json({
+                mensaje: "El nombre del socio no puede superar los 100 caracteres."
+            });
+        }
+
+        if (telefonoLimpio.length > 20) {
+            return res.status(400).json({
+                mensaje: "El teléfono no puede superar los 20 caracteres."
+            });
+        }
+
+        if (emailLimpio.length > 100) {
+            return res.status(400).json({
+                mensaje: "El correo no puede superar los 100 caracteres."
+            });
+        }
+
+        if (direccionLimpia.length > 200) {
+            return res.status(400).json({
+                mensaje: "La dirección no puede superar los 200 caracteres."
             });
         }
 
@@ -98,20 +210,30 @@ async function crearCliente(req, res) {
 
         const pool = await sql.connect(config);
 
+        if (!idLimpio) {
+            idLimpio = await generarSiguienteIdCliente(pool);
+        }
+
         await pool.request()
             .input("id", sql.VarChar(29), idLimpio)
             .input("nombre", sql.VarChar(100), nombreLimpio)
-            .input("telefono", sql.VarChar(20), telefonoLimpio)
+            .input("telefono", sql.VarChar(20), telefonoLimpio || null)
             .input("correo", sql.VarChar(100), emailLimpio || null)
             .input("direccion", sql.VarChar(200), direccionLimpia || null)
             .input("esCliente", sql.Bit, esCliente)
             .input("esProveedor", sql.Bit, esProveedor)
             .input("esEmpleado", sql.Bit, esEmpleado)
+            .input("latitud", sql.Decimal(9, 6), ubicacion.latitud)
+            .input("longitud", sql.Decimal(9, 6), ubicacion.longitud)
+            .input("zonaBarrio", sql.NVarChar(100), ubicacion.zonaBarrio)
+            .input("referenciaUbicacion", sql.NVarChar(255), ubicacion.referenciaUbicacion)
             .query(`
                 INSERT INTO Clientes
-                    (IdCliente, Nombre, Telefono, Correo, Direccion, EsCliente, EsProveedor, EsEmpleado)
+                    (IdCliente, Nombre, Telefono, Correo, Direccion, EsCliente, EsProveedor, EsEmpleado,
+                     Latitud, Longitud, ZonaBarrio, ReferenciaUbicacion)
                 VALUES
-                    (@id, @nombre, @telefono, @correo, @direccion, @esCliente, @esProveedor, @esEmpleado)
+                    (@id, @nombre, @telefono, @correo, @direccion, @esCliente, @esProveedor, @esEmpleado,
+                     @latitud, @longitud, @zonaBarrio, @referenciaUbicacion)
             `);
 
         neurona.emitir("socio:creado", {
@@ -119,11 +241,23 @@ async function crearCliente(req, res) {
             nombre: nombreLimpio,
             esCliente,
             esProveedor,
-            esEmpleado
+            esEmpleado,
+            tieneUbicacion: ubicacion.latitud !== null && ubicacion.longitud !== null
         }, { origen: "clientes.controller", idUsuario: req.usuario?.id });
 
         res.status(201).json({
-            mensaje: "Socio registrado correctamente"
+            mensaje: "Socio registrado correctamente",
+            idCliente: idLimpio,
+            cliente: {
+                IdCliente: idLimpio,
+                Nombre: nombreLimpio,
+                Telefono: telefonoLimpio || null,
+                Correo: emailLimpio || null,
+                Direccion: direccionLimpia || null,
+                EsCliente: esCliente,
+                EsProveedor: esProveedor,
+                EsEmpleado: esEmpleado
+            }
         });
     } catch (error) {
         console.error("Error al registrar socio:", error);
@@ -134,37 +268,67 @@ async function crearCliente(req, res) {
             });
         }
 
-        res.status(500).json({
-            mensaje: "No se pudo registrar el socio",
-            error: error.message
-        });
+        return responderErrorInterno(res, "No se pudo registrar el socio", error);
     }
 }
 
 async function actualizarCliente(req, res) {
     try {
         const idOriginal = req.params.id;
-        const { id, name, phone, email, address } = req.body;
+        const body = req.body || {};
+        const rawId = body.id ?? body.codigo ?? body.idCliente;
+        const rawName = body.name ?? body.nombre;
+        const rawPhone = body.phone ?? body.telefono;
+        const rawEmail = body.email ?? body.correo;
+        const rawAddress = body.address ?? body.direccion;
 
-        const idLimpio = typeof id === "string" ? id.trim() : "";
-        const nombreLimpio = typeof name === "string" ? name.trim() : "";
-        const telefonoLimpio = typeof phone === "string" ? phone.trim() : "";
-        const emailLimpio = typeof email === "string" ? email.trim() : "";
-        const direccionLimpia = typeof address === "string" ? address.trim() : "";
-        const { esCliente, esProveedor, esEmpleado } = normalizarClasificacion(req.body);
+        const idLimpio = typeof rawId === "string" && rawId.trim()
+            ? rawId.trim()
+            : String(idOriginal || "").trim();
+        const nombreLimpio = typeof rawName === "string" ? rawName.trim() : "";
+        const telefonoLimpio = typeof rawPhone === "string" ? rawPhone.trim() : "";
+        const emailLimpio = typeof rawEmail === "string" ? rawEmail.trim() : "";
+        const direccionLimpia = typeof rawAddress === "string" ? rawAddress.trim() : "";
+        const { esCliente, esProveedor, esEmpleado } = normalizarClasificacion(body);
+        const ubicacion = normalizarUbicacion(body);
 
-        if (
-            !idLimpio ||
-            !nombreLimpio ||
-            !telefonoLimpio ||
-            idLimpio.length > 29 ||
-            nombreLimpio.length > 100 ||
-            telefonoLimpio.length > 20 ||
-            emailLimpio.length > 100 ||
-            direccionLimpia.length > 200
-        ) {
+        if (ubicacion.error) {
+            return res.status(400).json({ mensaje: ubicacion.error });
+        }
+
+        if (!nombreLimpio) {
             return res.status(400).json({
-                mensaje: "Datos del socio inválidos"
+                mensaje: "El nombre del socio es obligatorio."
+            });
+        }
+
+        if (idLimpio.length > 29) {
+            return res.status(400).json({
+                mensaje: "El ID o código del socio no puede superar los 29 caracteres."
+            });
+        }
+
+        if (nombreLimpio.length > 100) {
+            return res.status(400).json({
+                mensaje: "El nombre del socio no puede superar los 100 caracteres."
+            });
+        }
+
+        if (telefonoLimpio.length > 20) {
+            return res.status(400).json({
+                mensaje: "El teléfono no puede superar los 20 caracteres."
+            });
+        }
+
+        if (emailLimpio.length > 100) {
+            return res.status(400).json({
+                mensaje: "El correo no puede superar los 100 caracteres."
+            });
+        }
+
+        if (direccionLimpia.length > 200) {
+            return res.status(400).json({
+                mensaje: "La dirección no puede superar los 200 caracteres."
             });
         }
 
@@ -180,12 +344,16 @@ async function actualizarCliente(req, res) {
             .input("idOriginal", sql.VarChar(29), idOriginal)
             .input("id", sql.VarChar(29), idLimpio)
             .input("nombre", sql.VarChar(100), nombreLimpio)
-            .input("telefono", sql.VarChar(20), telefonoLimpio)
+            .input("telefono", sql.VarChar(20), telefonoLimpio || null)
             .input("correo", sql.VarChar(100), emailLimpio || null)
             .input("direccion", sql.VarChar(200), direccionLimpia || null)
             .input("esCliente", sql.Bit, esCliente)
             .input("esProveedor", sql.Bit, esProveedor)
             .input("esEmpleado", sql.Bit, esEmpleado)
+            .input("latitud", sql.Decimal(9, 6), ubicacion.latitud)
+            .input("longitud", sql.Decimal(9, 6), ubicacion.longitud)
+            .input("zonaBarrio", sql.NVarChar(100), ubicacion.zonaBarrio)
+            .input("referenciaUbicacion", sql.NVarChar(255), ubicacion.referenciaUbicacion)
             .query(`
                 UPDATE Clientes
                 SET IdCliente = @id,
@@ -195,7 +363,11 @@ async function actualizarCliente(req, res) {
                     Direccion = @direccion,
                     EsCliente = @esCliente,
                     EsProveedor = @esProveedor,
-                    EsEmpleado = @esEmpleado
+                    EsEmpleado = @esEmpleado,
+                    Latitud = @latitud,
+                    Longitud = @longitud,
+                    ZonaBarrio = @zonaBarrio,
+                    ReferenciaUbicacion = @referenciaUbicacion
                 WHERE IdCliente = @idOriginal
             `);
 
@@ -210,7 +382,8 @@ async function actualizarCliente(req, res) {
             nombre: nombreLimpio,
             esCliente,
             esProveedor,
-            esEmpleado
+            esEmpleado,
+            tieneUbicacion: ubicacion.latitud !== null && ubicacion.longitud !== null
         }, { origen: "clientes.controller", idUsuario: req.usuario?.id });
 
         res.json({
@@ -225,10 +398,7 @@ async function actualizarCliente(req, res) {
             });
         }
 
-        res.status(500).json({
-            mensaje: "No se pudo actualizar el socio",
-            error: error.message
-        });
+        return responderErrorInterno(res, "No se pudo actualizar el socio", error);
     }
 }
 
@@ -254,12 +424,7 @@ async function eliminarCliente(req, res) {
             mensaje: "Socio eliminado correctamente"
         });
     } catch (error) {
-        console.error("Error al eliminar socio:", error);
-
-        res.status(500).json({
-            mensaje: "No se pudo eliminar el socio",
-            error: error.message
-        });
+        return responderErrorInterno(res, "No se pudo eliminar el socio", error);
     }
 }
 

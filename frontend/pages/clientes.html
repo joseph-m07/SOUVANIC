@@ -14,13 +14,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Socios - SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="../css/style.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
 </head>
 
 <body>
@@ -181,11 +182,12 @@
 
         <form id="clientForm">
 
-            <label for="clientId">ID / Cédula / RUC</label>
+            <label for="clientId">ID / Código <span class="etiqueta-opcional">(automático)</span></label>
             <input
                 type="text"
                 id="clientId"
-                placeholder="Ej. C003 o 001-120590-0014A"
+                placeholder="Automático al guardar"
+                readonly
             >
 
             <label for="clientName">Nombre o Razón Social</label>
@@ -230,6 +232,24 @@
                 type="text"
                 id="clientAddress"
                 placeholder="Ej. Managua (opcional)"
+            >
+
+            <label for="clientZona">Zona o barrio <span class="etiqueta-opcional">(opcional)</span></label>
+            <input
+                type="text"
+                id="clientZona"
+                maxlength="100"
+                autocomplete="off"
+                placeholder="Ej. Reparto San Juan"
+            >
+
+            <label for="clientReferencia">Referencia de ubicación <span class="etiqueta-opcional">(opcional)</span></label>
+            <input
+                type="text"
+                id="clientReferencia"
+                maxlength="255"
+                autocomplete="off"
+                placeholder="Ej. Frente al parque, portón negro"
             >
 
             <div class="moda-buttons">
@@ -281,9 +301,24 @@
                 <span class="socio-dato-label"><i class="bi bi-geo-alt"></i> Dirección</span>
                 <strong id="socioOpcionesDireccion">-</strong>
             </div>
+            <div class="socio-dato-item">
+                <span class="socio-dato-label"><i class="bi bi-pin-map"></i> Zona / barrio</span>
+                <strong id="socioOpcionesZona">-</strong>
+            </div>
+            <div class="socio-dato-item">
+                <span class="socio-dato-label"><i class="bi bi-signpost-split"></i> Referencia</span>
+                <strong id="socioOpcionesReferencia">-</strong>
+            </div>
         </div>
 
         <div class="socio-opciones-acciones">
+            <a href="#" class="btn-socio-opcion btn-socio-mapa" id="btnSocioOpcionMapa"
+                target="_blank" rel="noopener noreferrer">
+                <i class="bi bi-geo-alt-fill"></i>
+                <span>Abrir ubicación en el mapa</span>
+                <i class="bi bi-box-arrow-up-right"></i>
+            </a>
+
             <button type="button" class="btn-socio-opcion btn-socio-editar" id="btnSocioOpcionEditar">
                 <i class="bi bi-pencil-square"></i>
                 <span>Editar datos del socio</span>

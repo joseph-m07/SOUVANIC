@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <script>
+        const token = sessionStorage.getItem("token");
+        if (!token) {
+            window.location.replace("index.html");
+        }
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Caja y Arqueo | SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <img src="../assets/Logo.png" alt="Logotipo Nicaragua Souvenir">
+            <h2>SOUVANIC</h2>
+        </div>
+
+        <nav>
+            <a href="dashboard.html"><i class="bi bi-speedometer2"></i> Dashboard</a>
+            <a href="productos.html"><i class="bi bi-box-seam"></i> Productos</a>
+            <a href="clientes.html"><i class="bi bi-people"></i> Socios</a>
+            <a href="facturas.html"><i class="bi bi-file-earmark-plus"></i> Nueva Factura</a>
+            <a href="historial-facturas.html"><i class="bi bi-receipt"></i> Facturas</a>
+            <a href="caja.html" class="active"><i class="bi bi-cash-coin"></i> Caja</a>
+            <a href="delivery.html"><i class="bi bi-truck"></i> Delivery</a>
+            <a href="inventario.html"><i class="bi bi-boxes"></i> Inventario</a>
+            <div class="sidebar-bottom"></div>
+        </nav>
+
+        <div class="decoracion-momotombo" aria-hidden="true">
+            <svg viewBox="0 0 250 120" xmlns="http://www.w3.org/2000/svg">
+                <path d="M 0 120 L 20 108 L 45 100 L 65 88 L 83 72 L 101 51 L 115 31 L 125 20 L 136 32 L 151 53 L 169 75 L 190 91 L 215 103 L 250 115 L 250 120 Z" fill="currentColor"/>
+            </svg>
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <div class="module-header">
+            <div class="module-header-info">
+                <h1>Caja (Turnos y Arqueo)</h1>
+                <p>Controlá la apertura, ingresos, egresos y cierre diario de efectivo en gaveta.</p>
+            </div>
+            <div class="module-header-acciones">
+                <span id="badgeEstadoCaja" class="status agotado">Caja cerrada</span>
+                <button type="button" id="btnAbrirCaja" class="btn-primario">
+                    <i class="bi bi-unlock" aria-hidden="true"></i> Abrir caja
+                </button>
+                <button type="button" id="btnMovimientoCaja" class="btn-secundario" hidden>
+                    <i class="bi bi-arrow-left-right" aria-hidden="true"></i> Ingreso / Egreso
+                </button>
+                <button type="button" id="btnCerrarCaja" class="btn-peligro" hidden>
+                    <i class="bi bi-lock" aria-hidden="true"></i> Cerrar caja (Arqueo)
+                </button>
+            </div>
+        </div>
+
+        <section class="inventario-kpis" aria-label="Resumen de caja activa">
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>Monto inicial</h3>
+                    <p class="kpi-valor" id="kpiCajaInicial">C$ 0.00</p>
+                </div>
+            </article>
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>Ventas en efectivo</h3>
+                    <p class="kpi-valor" id="kpiCajaVentas">C$ 0.00</p>
+                </div>
+            </article>
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>Ingresos manuales</h3>
+                    <p class="kpi-valor" id="kpiCajaIngresos">C$ 0.00</p>
+                </div>
+            </article>
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>Egresos</h3>
+                    <p class="kpi-valor" id="kpiCajaEgresos">C$ 0.00</p>
+                </div>
+            </article>
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>Esperado en gaveta</h3>
+                    <p class="kpi-valor" id="kpiCajaEsperado">C$ 0.00</p>
+                </div>
+            </article>
+        </section>
+
+        <section class="products-table" aria-label="Movimientos del turno actual">
+            <div class="module-header-info" style="padding: 16px 20px 8px;">
+                <h2 style="margin:0;font-size:17px;">Movimientos del turno activo</h2>
+            </div>
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-moderna">
+                    <thead>
+                        <tr>
+                            <th>Fecha / Hora</th>
+                            <th>Tipo</th>
+                            <th>Concepto</th>
+                            <th>Método</th>
+                            <th style="text-align:right;">Monto</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyMovimientosCaja"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="products-table" style="margin-top: 24px;" aria-label="Historial de turnos de caja">
+            <div class="module-header-info" style="padding: 16px 20px 8px;">
+                <h2 style="margin:0;font-size:17px;">Historial de turnos y arqueos</h2>
+            </div>
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-moderna tabla-socios-lista">
+                    <thead>
+                        <tr>
+                            <th>Turno</th>
+                            <th>Responsable</th>
+                            <th>Apertura</th>
+                            <th>Esperado</th>
+                            <th>Contado</th>
+                            <th>Diferencia</th>
+                            <th>Estado</th>
+                            <th class="col-chevron" aria-label="Opciones"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyHistorialCaja"></tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+</div>
+
+<!-- MODAL ABRIR CAJA -->
+<div class="modal" id="modalAbrirCaja" hidden>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="tituloModalAbrirCaja">
+        <button type="button" class="close-modal" id="cerrarModalAbrirCaja" aria-label="Cerrar">×</button>
+        <h2 id="tituloModalAbrirCaja">Abrir turno de caja</h2>
+        <form id="formAbrirCaja">
+            <label for="montoInicialCaja">Monto inicial en gaveta (C$)</label>
+            <input type="number" id="montoInicialCaja" min="0" step="0.01" value="0.00" required>
+
+            <label for="obsAperturaCaja">Observaciones (opcional)</label>
+            <input type="text" id="obsAperturaCaja" maxlength="255" placeholder="Ej. Cambio inicial en billetes pequeños">
+
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarAbrirCaja">Cancelar</button>
+                <button type="submit" class="save-btn" id="guardarAbrirCaja">Abrir turno</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL MOVIMIENTO CAJA -->
+<div class="modal" id="modalMovimientoCaja" hidden>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="tituloModalMovCaja">
+        <button type="button" class="close-modal" id="cerrarModalMovCaja" aria-label="Cerrar">×</button>
+        <h2 id="tituloModalMovCaja">Registrar movimiento de caja</h2>
+        <form id="formMovimientoCaja">
+            <label for="tipoMovimientoCaja">Tipo de movimiento</label>
+            <select id="tipoMovimientoCaja" required>
+                <option value="Ingreso">Ingreso (entrada de efectivo)</option>
+                <option value="Egreso">Egreso (salida de efectivo)</option>
+            </select>
+
+            <label for="conceptoMovimientoCaja">Concepto</label>
+            <input type="text" id="conceptoMovimientoCaja" maxlength="150" placeholder="Ej. Pago de agua / Cambio extra" required>
+
+            <label for="montoMovimientoCaja">Monto (C$)</label>
+            <input type="number" id="montoMovimientoCaja" min="0.01" step="0.01" placeholder="0.00" required>
+
+            <label for="obsMovimientoCaja">Observaciones (opcional)</label>
+            <input type="text" id="obsMovimientoCaja" maxlength="255">
+
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarMovCaja">Cancelar</button>
+                <button type="submit" class="save-btn" id="guardarMovCaja">Registrar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL CERRAR CAJA (ARQUEO) -->
+<div class="modal" id="modalCerrarCaja" hidden>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="tituloModalCerrarCaja">
+        <button type="button" class="close-modal" id="cerrarModalCerrarCaja" aria-label="Cerrar">×</button>
+        <h2 id="tituloModalCerrarCaja">Arqueo y cierre de caja</h2>
+        <form id="formCerrarCaja">
+            <div class="arqueo-resumen-box" style="background: var(--color-fondo-sutil); padding: 14px; border-radius: 8px; margin-bottom: 14px; border: 1px solid var(--color-borde);">
+                <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                    <span>Esperado en gaveta:</span>
+                    <strong id="arqueoEsperadoTexto">C$ 0.00</strong>
+                </div>
+                <div style="display:flex;justify-content:space-between;">
+                    <span>Diferencia (Contado - Esperado):</span>
+                    <strong id="arqueoDiferenciaTexto">C$ 0.00</strong>
+                </div>
+            </div>
+
+            <label for="montoContadoCaja">Efectivo contado físico (C$)</label>
+            <input type="number" id="montoContadoCaja" min="0" step="0.01" placeholder="0.00" required>
+
+            <label for="obsCierreCaja">Observaciones del arqueo (opcional)</label>
+            <input type="text" id="obsCierreCaja" maxlength="255" placeholder="Ej. Cierre sin novedades">
+
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarCerrarCaja">Cancelar</button>
+                <button type="submit" class="save-btn" id="guardarCerrarCaja">Confirmar cierre</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL DETALLE TURNO -->
+<div class="modal" id="modalDetalleTurno" hidden>
+    <div class="modal-content socio-opciones-modal" role="dialog" aria-modal="true" aria-labelledby="tituloDetalleTurno">
+        <button type="button" class="close-modal" id="cerrarDetalleTurno" aria-label="Cerrar">×</button>
+        <h2 id="tituloDetalleTurno">Detalle de turno</h2>
+        <div id="contenidoDetalleTurno"></div>
+    </div>
+</div>
+
+<script src="../js/core/neurona.js"></script>
+<script src="../js/core/auth.js"></script>
+<script src="../js/core/notificaciones.js"></script>
+<script src="../js/core/sidebar.js"></script>
+<script src="../js/core/ui-estados.js"></script>
+<script src="../js/modules/caja.js"></script>
+
+</body>
+</html>

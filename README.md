@@ -1,101 +1,99 @@
-# SOUVANIC — Sistema de Facturación, Inventario y Socios
+# SOUVANIC — Sistema de Facturación, Inventario y Socios (v1.0)
 
-Sistema web para la gestión comercial de inventario, socios de negocio (clientes, proveedores y empleados), facturación multipago e indicadores operativos, con arquitectura modular y núcleo central de eventos (**Neurona**).
+Sistema web integral para la gestión comercial de pulpería, tienda de ropa y delivery (**Nicaragua Souvenir**), con arquitectura modular, base de datos dual (**SQLite** / **SQL Server**) y bus central de eventos (**Neurona**).
 
 ---
 
-## Estructura del Proyecto
+## 1. Requisitos de Instalación
 
-```text
-SOUVANIC/
-├── Backend/
-│   ├── package.json
-│   └── src/
-│       ├── server.js                  # Punto de entrada Express + Neurona
-│       ├── config/database.js         # Adaptador dual (SQLite / SQL Server)
-│       ├── core/neurona.js            # Event Bus / Orquestador Backend
-│       ├── middlewares/auth.middleware.js
-│       ├── services/
-│       │   ├── schema.service.js      # Migraciones aditivas y esquema SQLite
-│       │   ├── pagos.service.js       # Validación manual de pagos
-│       │   └── neurona.listeners.js   # Sinapsis de stock bajo y auditoría
-│       ├── controllers/               # auth, productos, clientes/socios, facturas, dashboard, inventario
-│       ├── routes/                    # Rutas REST + /neurona/estado y /neurona/eventos
-│       └── scripts/                   # seed.js, crear-admin.js, crear-vendedor.js
-├── frontend/
-│   ├── assets/                        # Logo.png, paisaje.jpg
-│   ├── css/style.css
-│   ├── js/
-│   │   ├── core/                      # neurona.js, auth.js, sidebar.js, notificaciones.js, ui-estados.js
-│   │   ├── modules/                   # login.js, dashboard.js, productos.js, clientes.js, facturas.js, inventario.js
-│   │   └── utils/                     # categorias.js, xlsx-export.js
-│   └── pages/                         # index.html, dashboard.html, productos.html, clientes.html, facturas.html, inventario.html
-└── docs/
-    ├── PRD.md                         # Requerimientos del producto
-    ├── UI_UX.md                       # Sistema de diseño y UX
-    ├── FLUJO_DE_TRABAJO.md            # Diagramas de flujo y operación
-    └── ANALISIS_FALLAS.md             # Análisis de fallas y riesgos
+- **Sistema Operativo**: Windows 10 / 11 (o Linux/macOS para modo SQLite).
+- **Node.js**: Versión **24.x** o superior (requerido por `node:sqlite` integrado).
+- **Base de datos**:
+  - **SQLite** (por defecto, cero instalación adicional).
+  - **SQL Server** + ODBC Driver 18 (opcional, si `DB_CLIENT=sqlserver`).
+
+---
+
+## 2. Instalación de Dependencias
+
+```bash
+cd Backend
+npm install
 ```
 
 ---
 
-## Requisitos
-- **Node.js 24+** (incluye `node:sqlite` nativo para ejecutar sin SQL Server).
-- *(Opcional)* **SQL Server** + ODBC Driver 18 si se utiliza en modo `sqlserver`.
+## 3. Configuración del Entorno
+
+1. Copiá `Backend/.env.example` a `Backend/.env`.
+2. Configurá las variables principales:
+   - `NODE_ENV=production`
+   - `PORT=3000`
+   - `HOST=0.0.0.0` (permite acceso desde otras computadoras en la red local)
+   - `CORS_ORIGIN=http://localhost:3000,http://IP_DEL_SERVIDOR:3000`
+   - `DB_CLIENT=sqlite` (o `sqlserver`)
+3. Rotá el secreto JWT antes de entregar a producción:
+
+```bash
+cd Backend
+node src/scripts/rotar-secretos.js
+```
 
 ---
 
-## Puesta en Marcha Rápida (Modo SQLite)
+## 4. Inicialización de la Base de Datos
 
-1. **Instalar dependencias del Backend**:
-   ```powershell
-   cd Backend
-   npm install
-   ```
+Al iniciar el servidor por primera vez, `schema.service.js` crea y migra todas las tablas automáticamente. Para cargar datos iniciales (usuario administrador, consumidor final, categorías):
 
-2. **Configurar `Backend/.env`**:
-   ```env
-   DB_CLIENT=sqlite
-   PORT=3000
-   JWT_SECRET=cambia-esta-clave-secreta
-   ```
-   > Para usar SQL Server en lugar de SQLite, configura `DB_CLIENT=sqlserver`, `DB_DATABASE=TuBaseDeDatos`, `DB_SERVER` y `DB_PORT`.
+```bash
+cd Backend
+npm run seed
+```
 
-3. **Cargar datos de prueba (opcional)**:
-   ```powershell
-   npm run seed
-   ```
-
-4. **Iniciar el servidor Backend**:
-   ```powershell
-   npm start
-   ```
-   El API quedará disponible en `http://localhost:3000`.
-
-5. **Abrir el Frontend**:
-   Sirve la carpeta raíz del proyecto en un servidor estático (por ejemplo Live Server en el puerto `8080`) y abre:
-   `http://localhost:8080/frontend/pages/index.html`
-
-### Credenciales de Prueba (tras ejecutar `npm run seed`)
-| Rol | Usuario | Contraseña |
-| :--- | :--- | :--- |
-| **Administrador** | `admin` | `admin123456` |
-| **Vendedor** | `vendedor` | `vendedor123` |
+> **Importante**: Cambiá las contraseñas por defecto (`ADMIN_PASSWORD` / `VENDEDOR_PASSWORD`) desde el módulo **Configuración** antes de operar en tienda.
 
 ---
 
-## Módulos Principales
-- **Dashboard**: KPIs diarios y mensuales, productos más vendidos, tendencia de 7 días y alertas de inventario.
-- **Productos**: Catálogo con categorías, control de estado activo/inactivo y `StockMinimo`.
-- **Socios (`/socios` y `/clientes`)**: Gestión unificada con clasificación múltiple (**Cliente**, **Proveedor**, **Empleado**).
-- **Facturación**: Emisión transaccional con idempotencia, pagos combinados (`Efectivo`, `Tarjeta`, `Transferencia`), anulación con restauración de stock y exportación a `.xlsx`.
-- **Inventario**: Alertas de stock bajo/agotado y kardex de movimientos.
-- **Neurona**: Bus de eventos desacoplado (`GET /neurona/estado` y `GET /neurona/eventos` para Administrador).
+## 5. Inicio y Cierre del Sistema
+
+- **Inicio rápido (Windows)**: Ejecutá doble clic en `iniciar-backend.bat` en la raíz del proyecto, o por consola:
+  ```bash
+  cd Backend
+  npm start
+  ```
+- **Acceso**: Abrí `http://localhost:3000` en el navegador. Express sirve automáticamente el frontend y el API desde el mismo puerto.
+- **Cierre**: Presioná `Ctrl + C` en la consola del servidor (o cerrá la ventana de `iniciar-backend.bat`). SQLite realiza el cierre ordenado de transacciones.
 
 ---
 
-## Documentación Técnica
-- [PRD.md](docs/PRD.md)
-- [UI_UX.md](docs/UI_UX.md)
-- [FLUJO_DE_TRABAJO.md](docs/FLUJO_DE_TRABAJO.md)
-- [ANALISIS_FALLAS.md](docs/ANALISIS_FALLAS.md)
+## 6. Configuración para Otras Computadoras de la Red Local (LAN)
+
+1. En la computadora servidor, verificá la IP local que imprime la consola al arrancar (ej. `Acceso en red local (LAN): http://192.168.1.50:3000`).
+2. Asegurate de permitir el puerto `3000` (TCP entrante) en el Firewall de Windows.
+3. Agregá esa URL a `CORS_ORIGIN` en `Backend/.env` si accedés desde un origen distinto.
+4. En las demás computadoras, tablets o teléfonos conectados al mismo Wi-Fi/LAN, abrí en el navegador:
+   `http://192.168.1.50:3000`
+   Tanto `login.js` como `auth.js` detectan automáticamente el host desde el que se cargó la página.
+
+---
+
+## 7. Gestión de Usuarios y Roles
+
+- **Administrador**: Acceso total (productos, variantes, lotes, compras, anulación de facturas, devoluciones parciales, reportes financieros, configuración de negocio, usuarios, respaldos y visor de eventos Neurona).
+- **Vendedor / Cajero**: Apertura/cierre de caja, facturación POS, delivery, gastos operativos, cobranza/abonos, consulta de clientes e inventario (sin acceso a compras, reportes de utilidad, anulación/devolución ni configuración).
+- Los usuarios se crean, activan o desactivan desde **Configuración → Usuarios**.
+
+---
+
+## 8. Procedimiento de Respaldo y Restauración
+
+### Respaldo (SQLite)
+1. Ingresá como **Administrador** → **Configuración** → **Descargar respaldo (.db)**.
+2. El backend ejecuta automáticamente `PRAGMA wal_checkpoint(TRUNCATE)` para consolidar todas las transacciones pendientes del archivo `-wal` dentro de `souvanic.db` antes de descargarlo.
+3. Guardá el archivo `souvanic-respaldo-YYYY-MM-DD.db` en una memoria USB o nube externa al finalizar cada día.
+
+### Restauración (SQLite)
+1. Detené el servidor (`Ctrl + C`).
+2. Hacé una copia de seguridad de la carpeta `Backend/data/`.
+3. Reemplazá `Backend/data/souvanic.db` por el archivo de respaldo y eliminá los archivos temporales `souvanic.db-wal` y `souvanic.db-shm` si existen.
+4. Iniciá nuevamente el servidor con `iniciar-backend.bat`.

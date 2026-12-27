@@ -1,7 +1,14 @@
 "use strict";
 
 const { sql, config } = require("../config/database");
+const { responderErrorInterno } = require("../utils/http-error");
 const { neurona } = require("../core/neurona");
+
+function cantidadValida(valor, maxDecimales = 3) {
+    if (!Number.isFinite(valor) || valor < 0) return false;
+    const factor = 10 ** maxDecimales;
+    return Math.abs(valor * factor - Math.round(valor * factor)) < 1e-6;
+}
 
 async function listarProductos(req, res) {
     try {
@@ -14,12 +21,7 @@ async function listarProductos(req, res) {
         res.json(resultado.recordset);
 
     } catch (error) {
-        console.error("Error al obtener productos:", error);
-
-        res.status(500).json({
-            mensaje: "Error al consultar los productos",
-            error: error.message
-        });
+        return responderErrorInterno(res, "Error al consultar los productos", error);
     }
 }
 
@@ -31,6 +33,8 @@ async function crearProducto(req, res) {
             categoria,
             precio,
             stock,
+            costo,
+            codigoBarras,
             descripcion,
             stockMinimo
         } = req.body;
@@ -39,19 +43,35 @@ async function crearProducto(req, res) {
             ? descripcion.trim()
             : "";
 
+        const codigoBarrasTexto = typeof codigoBarras === "string"
+            ? codigoBarras.trim()
+            : "";
+
+        const stockNumero = Number(stock);
+        const costoNumero = costo === undefined || costo === null || costo === ""
+            ? 0
+            : Number(costo);
+
         const stockMinimoNumero = stockMinimo === undefined
             ? 5
             : Number(stockMinimo);
 
         if (
-            !codigo || !nombre || !categoria ||
+            typeof codigo !== "string" || !codigo.trim() ||
+            typeof nombre !== "string" || !nombre.trim() ||
+            typeof categoria !== "string" || !categoria.trim() ||
+            codigo.trim().length > 20 ||
+            nombre.trim().length > 100 ||
+            categoria.trim().length > 50 ||
             precio === undefined || stock === undefined ||
             !Number.isFinite(Number(precio)) ||
-            !Number.isInteger(Number(stock)) ||
-            Number(precio) <= 0 || Number(stock) < 0 ||
+            Number(precio) <= 0 ||
+            !cantidadValida(stockNumero, 3) ||
+            !cantidadValida(costoNumero, 2) ||
             !Number.isInteger(stockMinimoNumero) ||
             stockMinimoNumero < 0 ||
-            descripcionTexto.length > 255
+            descripcionTexto.length > 255 ||
+            codigoBarrasTexto.length > 60
         ) {
             return res.status(400).json({
                 mensaje: "Datos del producto inválidos"
@@ -65,23 +85,26 @@ async function crearProducto(req, res) {
             .input("nombre", sql.VarChar(100), nombre.trim())
             .input("categoria", sql.VarChar(50), categoria.trim())
             .input("precio", sql.Decimal(10, 2), Number(precio))
-            .input("stock", sql.Int, Number(stock))
+            .input("stock", sql.Decimal(12, 3), stockNumero)
+            .input("costo", sql.Decimal(12, 2), costoNumero)
+            .input("codigoBarras", sql.VarChar(60), codigoBarrasTexto || null)
             .input("stockMinimo", sql.Int, stockMinimoNumero)
             .input("descripcion", sql.NVarChar(255), descripcionTexto || null)
             .query(`
                 INSERT INTO Productos
-                (CodigoProducto, Nombre, Categoria, Precio, Stock,
-                 Descripcion, Activo, StockMinimo)
+                (CodigoProducto, Nombre, Categoria, Precio, Stock, Costo,
+                 CodigoBarras, Descripcion, Activo, StockMinimo)
                 VALUES
-                (@codigo, @nombre, @categoria, @precio, @stock,
-                 @descripcion, 1, @stockMinimo)
+                (@codigo, @nombre, @categoria, @precio, @stock, @costo,
+                 @codigoBarras, @descripcion, 1, @stockMinimo)
             `);
 
         neurona.emitir("producto:creado", {
             codigo: codigo.trim(),
             nombre: nombre.trim(),
             categoria: categoria.trim(),
-            stock: stockInicial
+            stock: stockNumero,
+            costo: costoNumero
         }, { origen: "productos.controller", idUsuario: req.usuario?.id });
 
         res.status(201).json({
@@ -97,10 +120,7 @@ async function crearProducto(req, res) {
             });
         }
 
-        res.status(500).json({
-            mensaje: "No se pudo registrar el producto",
-            error: error.message
-        });
+        return responderErrorInterno(res, "No se pudo registrar el producto", error);
     }
 }
 
@@ -113,6 +133,8 @@ async function actualizarProducto(req, res) {
             categoria,
             precio,
             stock,
+            costo,
+            codigoBarras,
             descripcion,
             stockMinimo
         } = req.body;
@@ -120,6 +142,15 @@ async function actualizarProducto(req, res) {
         const descripcionTexto = typeof descripcion === "string"
             ? descripcion.trim()
             : "";
+
+        const codigoBarrasTexto = typeof codigoBarras === "string"
+            ? codigoBarras.trim()
+            : "";
+
+        const actualizarCosto = costo !== undefined;
+        const costoNumero = actualizarCosto ? Number(costo) : 0;
+        const actualizarCodigoBarras = codigoBarras !== undefined;
+        const stockNumero = Number(stock);
 
         const stockMinimoNumero = stockMinimo === undefined
             ? null
@@ -133,12 +164,13 @@ async function actualizarProducto(req, res) {
             nombre.length > 100 ||
             categoria.length > 50 ||
             descripcionTexto.length > 255 ||
+            codigoBarrasTexto.length > 60 ||
             precio === "" || precio === null ||
             stock === "" || stock === null ||
             !Number.isFinite(Number(precio)) ||
-            !Number.isInteger(Number(stock)) ||
             Number(precio) <= 0 ||
-            Number(stock) < 0 ||
+            !cantidadValida(stockNumero, 3) ||
+            (actualizarCosto && !cantidadValida(costoNumero, 2)) ||
             (stockMinimoNumero !== null &&
                 (!Number.isInteger(stockMinimoNumero) ||
                     stockMinimoNumero < 0))
@@ -156,7 +188,11 @@ async function actualizarProducto(req, res) {
             .input("nombre", sql.VarChar(100), nombre.trim())
             .input("categoria", sql.VarChar(50), categoria.trim())
             .input("precio", sql.Decimal(10, 2), Number(precio))
-            .input("stock", sql.Int, Number(stock))
+            .input("stock", sql.Decimal(12, 3), stockNumero)
+            .input("actualizarCosto", sql.Bit, actualizarCosto)
+            .input("costo", sql.Decimal(12, 2), costoNumero)
+            .input("actualizarCodigoBarras", sql.Bit, actualizarCodigoBarras)
+            .input("codigoBarras", sql.VarChar(60), codigoBarrasTexto || null)
             .input("stockMinimo", sql.Int, stockMinimoNumero)
             .input("descripcion", sql.NVarChar(255), descripcionTexto || null)
             .query(`
@@ -166,6 +202,8 @@ async function actualizarProducto(req, res) {
                     Categoria = @categoria,
                     Precio = @precio,
                     Stock = @stock,
+                    Costo = CASE WHEN @actualizarCosto = 1 THEN @costo ELSE Costo END,
+                    CodigoBarras = CASE WHEN @actualizarCodigoBarras = 1 THEN @codigoBarras ELSE CodigoBarras END,
                     Descripcion = @descripcion,
                     StockMinimo = COALESCE(@stockMinimo, StockMinimo)
                 WHERE CodigoProducto = @codigoOriginal
@@ -190,10 +228,7 @@ async function actualizarProducto(req, res) {
             });
         }
 
-        res.status(500).json({
-            mensaje: "No se pudo actualizar el producto",
-            error: error.message
-        });
+        return responderErrorInterno(res, "No se pudo actualizar el producto", error);
     }
 }
 
@@ -311,12 +346,7 @@ async function eliminarProducto(req, res) {
         });
 
     } catch (error) {
-        console.error("Error al eliminar producto:", error);
-
-        res.status(500).json({
-            mensaje: "No se pudo eliminar el producto",
-            error: error.message
-        });
+        return responderErrorInterno(res, "No se pudo eliminar el producto", error);
     }
 }
 

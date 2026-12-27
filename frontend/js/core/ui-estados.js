@@ -135,7 +135,29 @@
         tbody.appendChild(fila);
     }
 
+    function registrarCierreModal(modal, onCerrar) {
+        if (!modal) return;
+        const cerrar = () => {
+            modal.classList.remove("active");
+            modal.hidden = true;
+            if (typeof onCerrar === "function") onCerrar();
+        };
+
+        modal.addEventListener("click", evento => {
+            if (evento.target === modal) {
+                cerrar();
+            }
+        });
+
+        document.addEventListener("keydown", evento => {
+            if (evento.key === "Escape" && !modal.hidden && modal.classList.contains("active")) {
+                cerrar();
+            }
+        });
+    }
+
     window.mostrarEstadoTabla = mostrarEstadoTabla;
     window.actualizarSinResultados = actualizarSinResultados;
+    window.registrarCierreModal = registrarCierreModal;
 
 })();

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <script>
+        const token = sessionStorage.getItem("token");
+        if (!token) {
+            window.location.replace("index.html");
+        }
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Gastos Operativos | SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <img src="../assets/Logo.png" alt="Logotipo Nicaragua Souvenir">
+            <h2>SOUVANIC</h2>
+        </div>
+
+        <nav>
+            <a href="dashboard.html"><i class="bi bi-speedometer2"></i> Dashboard</a>
+            <a href="productos.html"><i class="bi bi-box-seam"></i> Productos</a>
+            <a href="clientes.html"><i class="bi bi-people"></i> Socios</a>
+            <a href="facturas.html"><i class="bi bi-file-earmark-plus"></i> Nueva Factura</a>
+            <a href="historial-facturas.html"><i class="bi bi-receipt"></i> Facturas</a>
+            <a href="inventario.html"><i class="bi bi-boxes"></i> Inventario</a>
+            <div class="sidebar-bottom"></div>
+        </nav>
+
+        <div class="decoracion-momotombo" aria-hidden="true">
+            <svg viewBox="0 0 250 120" xmlns="http://www.w3.org/2000/svg">
+                <path d="M 0 120 L 20 108 L 45 100 L 65 88 L 83 72 L 101 51 L 115 31 L 125 20 L 136 32 L 151 53 L 169 75 L 190 91 L 215 103 L 250 115 L 250 120 Z" fill="currentColor"/>
+            </svg>
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <div class="module-header">
+            <div class="module-header-info">
+                <h1>Gastos Operativos</h1>
+                <p>Registrá egresos por categoría y descontá automáticamente de caja cuando se pagan en efectivo.</p>
+            </div>
+            <div class="module-header-acciones">
+                <button type="button" id="btnNuevaCategoriaGasto" class="btn-secundario" hidden>
+                    <i class="bi bi-tag" aria-hidden="true"></i> Nueva categoría
+                </button>
+                <button type="button" id="btnNuevoGasto" class="btn-primario">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i> Registrar gasto
+                </button>
+            </div>
+        </div>
+
+        <section class="inventario-kpis">
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>Total gastos registrados</h3>
+                    <p class="kpi-valor" id="kpiTotalGastos">C$ 0.00</p>
+                </div>
+            </article>
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>Descontado de caja</h3>
+                    <p class="kpi-valor" id="kpiGastosCaja">C$ 0.00</p>
+                </div>
+            </article>
+        </section>
+
+        <div class="products-tools">
+            <input type="search" id="buscarGasto" placeholder="Buscar por categoría, concepto o empleado..." aria-label="Buscar gasto">
+            <select id="filtroCategoriaGasto" aria-label="Filtrar por categoría">
+                <option value="">Todas las categorías</option>
+            </select>
+        </div>
+
+        <p class="module-contador" id="contadorGastos" aria-live="polite"></p>
+
+        <section class="products-table">
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-moderna tabla-socios-lista">
+                    <thead>
+                        <tr>
+                            <th>Gasto</th>
+                            <th>Categoría</th>
+                            <th>Concepto</th>
+                            <th>Método</th>
+                            <th>Fecha</th>
+                            <th style="text-align:right;">Monto</th>
+                            <th class="col-chevron" aria-label="Opciones"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyGastos"></tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+</div>
+
+<!-- MODAL NUEVO GASTO -->
+<div class="modal" id="modalNuevoGasto" hidden>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="tituloModalGasto">
+        <button type="button" class="close-modal" id="cerrarModalGasto" aria-label="Cerrar">×</button>
+        <h2 id="tituloModalGasto">Registrar gasto operativo</h2>
+
+        <form id="formNuevoGasto">
+            <label for="gastoCategoria">Categoría</label>
+            <select id="gastoCategoria" required>
+                <option value="">Seleccionar categoría</option>
+            </select>
+
+            <label for="gastoConcepto">Concepto</label>
+            <input type="text" id="gastoConcepto" maxlength="150" placeholder="Ej. Recibo de luz / Combustible moto" required>
+
+            <label for="gastoMonto">Monto (C$)</label>
+            <input type="number" id="gastoMonto" min="0.01" step="0.01" placeholder="0.00" required>
+
+            <label for="gastoMetodo">Método de pago</label>
+            <select id="gastoMetodo">
+                <option value="Efectivo">Efectivo</option>
+                <option value="Transferencia">Transferencia</option>
+                <option value="Tarjeta">Tarjeta</option>
+            </select>
+
+            <label id="labelDesdeCaja" style="display:flex;align-items:center;gap:8px;margin:10px 0;cursor:pointer;">
+                <input type="checkbox" id="gastoDesdeCaja" style="width:auto;margin:0;" checked>
+                <span>Descontar del turno de caja activo (gaveta)</span>
+            </label>
+
+            <label for="gastoEmpleado">Empleado relacionado (opcional, para planilla/viáticos)</label>
+            <select id="gastoEmpleado">
+                <option value="">Ninguno</option>
+            </select>
+
+            <label for="gastoObservaciones">Observaciones (opcional)</label>
+            <input type="text" id="gastoObservaciones" maxlength="255">
+
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarGasto">Cancelar</button>
+                <button type="submit" class="save-btn" id="guardarGastoBtn">Guardar gasto</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL DETALLE GASTO -->
+<div class="modal" id="modalDetalleGasto" hidden>
+    <div class="modal-content socio-opciones-modal" role="dialog" aria-modal="true" aria-labelledby="tituloDetalleGasto">
+        <button type="button" class="close-modal" id="cerrarDetalleGasto" aria-label="Cerrar">×</button>
+        <h2 id="tituloDetalleGasto">Detalle de gasto</h2>
+        <div id="contenidoDetalleGasto" class="socio-opciones-resumen"></div>
+    </div>
+</div>
+
+<!-- MODAL NUEVA CATEGORÍA DE GASTO -->
+<div class="modal" id="modalCategoriaGasto" hidden>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="tituloCatGasto">
+        <button type="button" class="close-modal" id="cerrarModalCatGasto" aria-label="Cerrar">×</button>
+        <h2 id="tituloCatGasto">Nueva categoría de gasto</h2>
+        <form id="formCategoriaGasto">
+            <label for="nombreCatGastoInput">Nombre de la categoría</label>
+            <input type="text" id="nombreCatGastoInput" maxlength="100" placeholder="Ej. Mantenimiento / Publicidad" required>
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarCatGasto">Cancelar</button>
+                <button type="submit" class="save-btn" id="guardarCatGastoBtn">Guardar categoría</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="../js/core/neurona.js"></script>
+<script src="../js/core/auth.js"></script>
+<script src="../js/core/notificaciones.js"></script>
+<script src="../js/core/sidebar.js"></script>
+<script src="../js/core/ui-estados.js"></script>
+<script src="../js/modules/gastos.js"></script>
+
+</body>
+</html>

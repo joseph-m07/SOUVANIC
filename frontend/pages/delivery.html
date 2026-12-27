@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <script>
+        const token = sessionStorage.getItem("token");
+        if (!token) {
+            window.location.replace("index.html");
+        }
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Delivery y Envíos | SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <img src="../assets/Logo.png" alt="Logotipo Nicaragua Souvenir">
+            <h2>SOUVANIC</h2>
+        </div>
+
+        <nav>
+            <a href="dashboard.html"><i class="bi bi-speedometer2"></i> Dashboard</a>
+            <a href="productos.html"><i class="bi bi-box-seam"></i> Productos</a>
+            <a href="clientes.html"><i class="bi bi-people"></i> Socios</a>
+            <a href="facturas.html"><i class="bi bi-file-earmark-plus"></i> Nueva Factura</a>
+            <a href="historial-facturas.html"><i class="bi bi-receipt"></i> Facturas</a>
+            <a href="caja.html"><i class="bi bi-cash-coin"></i> Caja</a>
+            <a href="delivery.html" class="active"><i class="bi bi-truck"></i> Delivery</a>
+            <a href="inventario.html"><i class="bi bi-boxes"></i> Inventario</a>
+            <div class="sidebar-bottom"></div>
+        </nav>
+
+        <div class="decoracion-momotombo" aria-hidden="true">
+            <svg viewBox="0 0 250 120" xmlns="http://www.w3.org/2000/svg">
+                <path d="M 0 120 L 20 108 L 45 100 L 65 88 L 83 72 L 101 51 L 115 31 L 125 20 L 136 32 L 151 53 L 169 75 L 190 91 L 215 103 L 250 115 L 250 120 Z" fill="currentColor"/>
+            </svg>
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <div class="module-header">
+            <div class="module-header-info">
+                <h1>Delivery y Logística</h1>
+                <p>Gestioná envíos a domicilio, zonas de tarifa, repartidores y cobros contra entrega.</p>
+            </div>
+            <div class="module-header-acciones">
+                <button type="button" id="btnGestionZonasDelivery" class="btn-secundario" hidden>
+                    <i class="bi bi-sliders" aria-hidden="true"></i> Gestionar zonas
+                </button>
+                <button type="button" id="btnNuevaZonaDelivery" class="btn-secundario" hidden>
+                    <i class="bi bi-geo-alt" aria-hidden="true"></i> Nueva zona
+                </button>
+            </div>
+        </div>
+
+        <section class="inventario-kpis" aria-label="Resumen de envíos">
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>Pendientes</h3>
+                    <p class="kpi-valor" id="kpiEnviosPendientes">0</p>
+                </div>
+            </article>
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>Preparando</h3>
+                    <p class="kpi-valor" id="kpiEnviosPreparando">0</p>
+                </div>
+            </article>
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>En camino</h3>
+                    <p class="kpi-valor" id="kpiEnviosCamino">0</p>
+                </div>
+            </article>
+            <article class="bento-kpi-card">
+                <div class="kpi-info">
+                    <h3>Entregados</h3>
+                    <p class="kpi-valor" id="kpiEnviosEntregados">0</p>
+                </div>
+            </article>
+        </section>
+
+        <div class="products-tools">
+            <input type="search" id="buscarEnvio" placeholder="Buscar por factura, cliente, zona o repartidor..." aria-label="Buscar envío">
+            <select id="filtroEstadoEnvio" aria-label="Filtrar por estado">
+                <option value="">Todos los estados</option>
+                <option value="Pendiente">Pendiente</option>
+                <option value="Preparando">Preparando</option>
+                <option value="En camino">En camino</option>
+                <option value="Entregado">Entregado</option>
+                <option value="Cancelado">Cancelado</option>
+            </select>
+        </div>
+
+        <p class="module-contador" id="contadorEnvios" aria-live="polite"></p>
+
+        <section class="products-table">
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-moderna tabla-socios-lista">
+                    <thead>
+                        <tr>
+                            <th>Envío</th>
+                            <th>Factura</th>
+                            <th>Cliente</th>
+                            <th>Zona / Tarifa</th>
+                            <th>Repartidor</th>
+                            <th>Estado</th>
+                            <th class="col-chevron" aria-label="Opciones"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyEnvios"></tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+</div>
+
+<!-- MODAL OPCIONES DE ENVÍO -->
+<div class="modal" id="modalOpcionesEnvio" hidden>
+    <div class="modal-content socio-opciones-modal" role="dialog" aria-modal="true" aria-labelledby="tituloOpcionesEnvio">
+        <button type="button" class="close-modal" id="cerrarOpcionesEnvio" aria-label="Cerrar">×</button>
+        <h2 id="tituloOpcionesEnvio">Detalle del envío</h2>
+        <div id="resumenEnvioModal" class="socio-opciones-resumen"></div>
+
+        <div style="margin: 14px 0;">
+            <label for="selectRepartidorEnvio">Asignar repartidor</label>
+            <select id="selectRepartidorEnvio">
+                <option value="">Sin repartidor asignado</option>
+            </select>
+        </div>
+
+        <div class="socio-opciones-acciones" id="accionesEstadoEnvio"></div>
+    </div>
+</div>
+
+<!-- MODAL NUEVA ZONA -->
+<div class="modal" id="modalZonaDelivery" hidden>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="tituloModalZona">
+        <button type="button" class="close-modal" id="cerrarModalZona" aria-label="Cerrar">×</button>
+        <h2 id="tituloModalZona">Nueva zona de delivery</h2>
+        <form id="formZonaDelivery">
+            <label for="nombreZonaInput">Nombre de la zona</label>
+            <input type="text" id="nombreZonaInput" maxlength="100" placeholder="Ej. Altamira / Centro" required>
+
+            <label for="tarifaZonaInput">Tarifa de envío (C$)</label>
+            <input type="number" id="tarifaZonaInput" min="0" step="0.01" placeholder="50.00" required>
+
+            <label for="tiempoZonaInput">Tiempo estimado (opcional)</label>
+            <input type="text" id="tiempoZonaInput" maxlength="50" placeholder="Ej. 25-35 min">
+
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarModalZona">Cancelar</button>
+                <button type="submit" class="save-btn" id="guardarZonaBtn">Guardar zona</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL GESTIONAR ZONAS -->
+<div class="modal" id="modalGestionZonas" hidden>
+    <div class="modal-content" style="max-width: 680px;" role="dialog" aria-modal="true" aria-labelledby="tituloGestionZonas">
+        <button type="button" class="close-modal" id="cerrarGestionZonas" aria-label="Cerrar">×</button>
+        <h2 id="tituloGestionZonas">Zonas de delivery</h2>
+        <div class="tabla-contenedor-responsiva" style="max-height: 360px; overflow-y: auto; margin-top: 12px;">
+            <table class="tabla-moderna">
+                <thead>
+                    <tr>
+                        <th>Zona</th>
+                        <th>Tarifa (C$)</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tbodyZonasDelivery"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="../js/core/neurona.js"></script>
+<script src="../js/core/auth.js"></script>
+<script src="../js/core/notificaciones.js"></script>
+<script src="../js/core/sidebar.js"></script>
+<script src="../js/core/ui-estados.js"></script>
+<script src="../js/modules/delivery.js"></script>
+
+</body>
+</html>

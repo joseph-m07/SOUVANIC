@@ -14,13 +14,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Productos - SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="../css/style.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
 </head>
 
 <body>
@@ -206,6 +207,21 @@
             <button class="close-modal" type="button" id="cerrarDetalleProducto" aria-label="Cerrar">×</button>
             <h2 id="detalleProductoTitulo">Detalle del producto</h2>
             <div class="detalle-producto-grid" id="detalleProductoContenido"></div>
+            <div id="bloqueVariantesProducto" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--color-borde);">
+                <h3 style="margin:0 0 8px;font-size:14px;color:var(--color-institucional);">
+                    <i class="bi bi-tags" aria-hidden="true"></i> Variantes (Talla / Color / SKU)
+                </h3>
+                <div id="listaVariantesProducto" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
+                <form id="formNuevaVariante" class="grid-variante-form" hidden>
+                    <input type="text" id="varTalla" maxlength="30" placeholder="Talla (ej. M)" style="margin:0;">
+                    <input type="text" id="varColor" maxlength="40" placeholder="Color" style="margin:0;">
+                    <input type="text" id="varSku" maxlength="60" placeholder="SKU (opc.)" style="margin:0;">
+                    <input type="number" id="varStock" min="0" step="1" value="0" placeholder="Stock" style="margin:0;">
+                    <button type="submit" class="btn-primario" style="padding:8px 12px;" title="Agregar variante">
+                        <i class="bi bi-plus-lg"></i>
+                    </button>
+                </form>
+            </div>
             <div class="socio-opciones-acciones" id="productoOpcionesAcciones" style="margin-top: 16px;">
                 <button type="button" class="btn-socio-opcion" id="btnProductoOpcionEditar">
                     <i class="bi bi-pencil-square"></i>
@@ -239,6 +255,15 @@
 
                 <label>Código</label>
                 <input type="text" id="codigo">
+
+                <label>Código de barras <span class="etiqueta-opcional">(opcional)</span></label>
+                <input
+                    type="text"
+                    id="codigoBarras"
+                    maxlength="60"
+                    autocomplete="off"
+                    placeholder="Ej. 7501000000019"
+                >
 
                 <label>Nombre del producto</label>
                 <input
@@ -296,10 +321,21 @@
                     placeholder="C$ 0.00"
                 >
 
+                <label>Costo <span class="etiqueta-opcional">(opcional)</span></label>
+                <input
+                    type="number"
+                    id="costo"
+                    min="0"
+                    step="0.01"
+                    placeholder="C$ 0.00"
+                >
+
                 <label>Stock</label>
                 <input
                     type="number"
                     id="stock"
+                    min="0"
+                    step="0.001"
                     placeholder="0"
                 >
 

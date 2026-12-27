@@ -57,7 +57,56 @@ function registrarSinapsis() {
 
     neurona.conectar("factura:emitida", async registro => {
         await evaluarStockBajo(registro.payload?.productos || []);
-    }, { nombre: "evaluar_stock_post_factura" });
+
+        const efectivo = Number(registro.payload?.efectivoAplicado || 0);
+        const idFactura = registro.payload?.idFactura;
+        if (efectivo > 0 && idFactura) {
+            const pool = await sql.connect(config);
+            const resTurno = await pool.request().query(`
+                SELECT TOP 1 IdTurno FROM dbo.TurnosCaja WHERE Estado = 'Abierto' ORDER BY IdTurno DESC
+            `);
+            if (resTurno.recordset.length > 0) {
+                await pool.request()
+                    .input("idTurno", sql.Int, resTurno.recordset[0].IdTurno)
+                    .input("concepto", sql.NVarChar(150), `Venta Factura #${idFactura}`)
+                    .input("monto", sql.Decimal(12, 2), efectivo)
+                    .input("idFactura", sql.Int, idFactura)
+                    .input("idUsuario", sql.Int, registro.idUsuario ?? null)
+                    .query(`
+                        INSERT INTO dbo.MovimientosCaja (IdTurno, Tipo, Concepto, Monto, Metodo, IdFactura, IdUsuario)
+                        VALUES (@idTurno, 'Venta', @concepto, @monto, 'Efectivo', @idFactura, @idUsuario)
+                    `);
+            }
+        }
+    }, { nombre: "evaluar_stock_y_caja_post_factura" });
+
+    neurona.conectar("caja:abierta", registro => {
+        console.info(`[Neurona Caja] Turno #${registro.payload?.idTurno} abierto por ${registro.payload?.usuario}`);
+    }, { nombre: "auditoria_caja_abierta" });
+
+    neurona.conectar("caja:cerrada", registro => {
+        console.info(`[Neurona Caja] Turno #${registro.payload?.idTurno} cerrado. Diferencia: C$ ${registro.payload?.diferencia}`);
+    }, { nombre: "auditoria_caja_cerrada" });
+
+    neurona.conectar("delivery:envio_creado", registro => {
+        console.info(`[Neurona Delivery] Envío #${registro.payload?.idEnvio} creado para Factura #${registro.payload?.idFactura}`);
+    }, { nombre: "auditoria_delivery_creado" });
+
+    neurona.conectar("delivery:estado_actualizado", registro => {
+        console.info(`[Neurona Delivery] Envío #${registro.payload?.idEnvio}: ${registro.payload?.estadoAnterior} -> ${registro.payload?.estadoNuevo}`);
+    }, { nombre: "auditoria_delivery_estado" });
+
+    neurona.conectar("compra:registrada", registro => {
+        console.info(`[Neurona Compras] Compra #${registro.payload?.idCompra} registrada (Total: C$ ${registro.payload?.total})`);
+    }, { nombre: "auditoria_compra_registrada" });
+
+    neurona.conectar("gasto:registrado", registro => {
+        console.info(`[Neurona Gastos] Gasto #${registro.payload?.idGasto} (${registro.payload?.categoria}): C$ ${registro.payload?.monto}`);
+    }, { nombre: "auditoria_gasto_registrado" });
+
+    neurona.conectar("cobranza:abono_registrado", registro => {
+        console.info(`[Neurona Cobranza] Abono #${registro.payload?.idAbono} a Factura #${registro.payload?.idFactura}: C$ ${registro.payload?.monto}`);
+    }, { nombre: "auditoria_cobranza_abono" });
 
     neurona.conectar("inventario:movimiento_registrado", async registro => {
         if (registro.payload?.codigo) {

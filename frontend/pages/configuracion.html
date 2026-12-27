@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <script>
+        const token = sessionStorage.getItem("token");
+        if (!token) {
+            window.location.replace("index.html");
+        } else {
+            try {
+                const u = JSON.parse(sessionStorage.getItem("usuario") || "{}");
+                if (u.rol !== "Administrador") {
+                    window.location.replace("dashboard.html");
+                }
+            } catch (_) {
+                window.location.replace("index.html");
+            }
+        }
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Configuración y Neurona | SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <img src="../assets/Logo.png" alt="Logotipo Nicaragua Souvenir">
+            <h2>SOUVANIC</h2>
+        </div>
+
+        <nav>
+            <a href="dashboard.html"><i class="bi bi-speedometer2"></i> Dashboard</a>
+            <a href="productos.html"><i class="bi bi-box-seam"></i> Productos</a>
+            <a href="clientes.html"><i class="bi bi-people"></i> Socios</a>
+            <a href="facturas.html"><i class="bi bi-file-earmark-plus"></i> Nueva Factura</a>
+            <a href="historial-facturas.html"><i class="bi bi-receipt"></i> Facturas</a>
+            <a href="inventario.html"><i class="bi bi-boxes"></i> Inventario</a>
+            <div class="sidebar-bottom"></div>
+        </nav>
+
+        <div class="decoracion-momotombo" aria-hidden="true">
+            <svg viewBox="0 0 250 120" xmlns="http://www.w3.org/2000/svg">
+                <path d="M 0 120 L 20 108 L 45 100 L 65 88 L 83 72 L 101 51 L 115 31 L 125 20 L 136 32 L 151 53 L 169 75 L 190 91 L 215 103 L 250 115 L 250 120 Z" fill="currentColor"/>
+            </svg>
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <div class="module-header">
+            <div class="module-header-info">
+                <h1>Administración y Configuración</h1>
+                <p>Datos del negocio para comprobantes, gestión de usuarios/roles y monitor de eventos Neurona.</p>
+            </div>
+            <div class="module-header-acciones">
+                <button type="button" id="btnRespaldoBd" class="btn-secundario">
+                    <i class="bi bi-download" aria-hidden="true"></i> Descargar respaldo BD
+                </button>
+            </div>
+        </div>
+
+        <section class="products-table" style="padding:20px;">
+            <h2 style="margin-top:0;font-size:17px;">Datos del negocio (Voucher 80mm / Factura)</h2>
+            <form id="formNegocio" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+                <div>
+                    <label for="negNombre">Nombre del negocio</label>
+                    <input type="text" id="negNombre" maxlength="120" required>
+                </div>
+                <div>
+                    <label for="negRuc">RUC / Cédula</label>
+                    <input type="text" id="negRuc" maxlength="40">
+                </div>
+                <div>
+                    <label for="negTelefono">Teléfono</label>
+                    <input type="text" id="negTelefono" maxlength="30">
+                </div>
+                <div>
+                    <label for="negDireccion">Dirección</label>
+                    <input type="text" id="negDireccion" maxlength="255">
+                </div>
+                <div style="grid-column:1 / -1;">
+                    <label for="negMensaje">Mensaje al pie del voucher</label>
+                    <input type="text" id="negMensaje" maxlength="255">
+                </div>
+                <div style="grid-column:1 / -1;">
+                    <button type="submit" class="btn-primario" id="btnGuardarNegocio">Guardar datos del negocio</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="products-table" style="margin-top:24px;">
+            <div class="module-header-info" style="padding:16px 20px 8px;display:flex;justify-content:space-between;align-items:center;">
+                <h2 style="margin:0;font-size:17px;">Usuarios y Roles</h2>
+                <button type="button" id="btnNuevoUsuario" class="btn-primario">
+                    <i class="bi bi-person-plus"></i> Nuevo usuario
+                </button>
+            </div>
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-moderna">
+                    <thead>
+                        <tr>
+                            <th>Nombre</th>
+                            <th>Usuario</th>
+                            <th>Rol</th>
+                            <th>Estado</th>
+                            <th>Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyUsuarios"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="products-table" style="margin-top:24px;">
+            <div class="module-header-info" style="padding:16px 20px 8px;display:flex;justify-content:space-between;align-items:center;">
+                <h2 style="margin:0;font-size:17px;">Visor de Eventos Neurona</h2>
+                <button type="button" id="btnRefrescarNeurona" class="btn-secundario">
+                    <i class="bi bi-arrow-clockwise"></i> Actualizar
+                </button>
+            </div>
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-moderna">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Evento</th>
+                            <th>Origen</th>
+                            <th>Detalle</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyNeurona"></tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+</div>
+
+<!-- MODAL NUEVO USUARIO -->
+<div class="modal" id="modalNuevoUsuario" hidden>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="tituloModalUsuario">
+        <button type="button" class="close-modal" id="cerrarModalUsuario" aria-label="Cerrar">×</button>
+        <h2 id="tituloModalUsuario">Crear usuario</h2>
+        <form id="formNuevoUsuario">
+            <label for="userNombre">Nombre completo</label>
+            <input type="text" id="userNombre" maxlength="100" required>
+
+            <label for="userUsuario">Usuario</label>
+            <input type="text" id="userUsuario" maxlength="50" required>
+
+            <label for="userPassword">Contraseña (mín. 6 caracteres)</label>
+            <input type="password" id="userPassword" minlength="6" required>
+
+            <label for="userRol">Rol</label>
+            <select id="userRol">
+                <option value="Vendedor">Vendedor</option>
+                <option value="Administrador">Administrador</option>
+            </select>
+
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarUsuario">Cancelar</button>
+                <button type="submit" class="save-btn" id="guardarUsuarioBtn">Crear usuario</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="../js/core/neurona.js"></script>
+<script src="../js/core/auth.js"></script>
+<script src="../js/core/notificaciones.js"></script>
+<script src="../js/core/sidebar.js"></script>
+<script src="../js/core/ui-estados.js"></script>
+<script src="../js/modules/configuracion.js"></script>
+
+</body>
+</html>

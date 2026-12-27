@@ -2,6 +2,10 @@
 
 const { sql, config } = require("../config/database");
 
+function redondearMoneda(valor) {
+    return Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
+}
+
 async function obtenerDashboard(req, res) {
 
     try {
@@ -199,6 +203,28 @@ async function obtenerDashboard(req, res) {
             );
         }
 
+        // Consultar lotes vencidos o próximos a vencer (30 días)
+        let lotesVencidos = 0;
+        let lotesPorVencer = 0;
+        try {
+            const resLotes = await pool.request().query(`
+                SELECT FechaVencimiento
+                FROM dbo.LotesVencimiento
+                WHERE Activo = 1
+            `);
+            const ahoraLote = new Date();
+            const en30Lote = new Date();
+            en30Lote.setDate(ahoraLote.getDate() + 30);
+            for (const row of resLotes.recordset || []) {
+                const fv = new Date(String(row.FechaVencimiento).slice(0, 10) + "T23:59:59");
+                if (Number.isNaN(fv.getTime())) continue;
+                if (fv < ahoraLote) lotesVencidos += 1;
+                else if (fv <= en30Lote) lotesPorVencer += 1;
+            }
+        } catch (eLotes) {
+            console.log("Aviso: Lotes no disponibles en consulta:", eLotes.message);
+        }
+
         // Información disponible para ambos roles
         const respuesta = {
             TotalFacturas: estadisticas.TotalFacturas ?? 0,
@@ -207,6 +233,8 @@ async function obtenerDashboard(req, res) {
             StockBajo: estadisticas.StockBajo ?? 0,
             StockAgotado: estadisticas.StockAgotado ?? 0,
             TotalUnidades: estadisticas.TotalUnidades ?? 0,
+            LotesVencidos: lotesVencidos,
+            LotesPorVencer: lotesPorVencer,
             TopProductos: topProductos
         };
 

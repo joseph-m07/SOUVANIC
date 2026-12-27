@@ -13,13 +13,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Historial de Facturas | SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="../css/style.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
 </head>
 
 <body>
@@ -410,6 +411,17 @@
 
         <!-- BOTONES INFERIORES -->
         <div class="acciones-modal-factura">
+
+            <button
+                type="button"
+                id="btnDevolucionFacturaDetalle"
+                class="btn-icono-factura"
+                title="Devolución parcial"
+                aria-label="Devolución parcial"
+                hidden
+            >
+                <i class="bi bi-arrow-return-left" aria-hidden="true"></i>
+            </button>
 
             <button
                 type="button"

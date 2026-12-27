@@ -23,6 +23,8 @@ const contadorProductos = document.getElementById("contadorProductos");
 const saveBtn = document.querySelector(".save-btn");
 const categoriaSelect = document.getElementById("categoria");
 const descripcionProducto = document.getElementById("descripcionProducto");
+const codigoBarrasInput = document.getElementById("codigoBarras");
+const costoInput = document.getElementById("costo");
 const filtroCategoriaProductos = document.getElementById("filtroCategoriaProductos");
 const filtroEstadoProductos = document.getElementById("filtroEstadoProductos");
 const paginacionProductos = document.getElementById("paginacionProductos");
@@ -667,6 +669,8 @@ productForm.addEventListener("submit", async function(event) {
 
     const precioTexto = document.getElementById("precio").value.trim();
     const stockTexto = document.getElementById("stock").value.trim();
+    const costoTexto = costoInput ? costoInput.value.trim() : "";
+    const codigoBarras = codigoBarrasInput ? codigoBarrasInput.value.trim() : "";
 
     // Validar campos vacíos
     if (
@@ -697,13 +701,44 @@ productForm.addEventListener("submit", async function(event) {
         return;
     }
 
-    // Validar stock
-    if (!Number.isSafeInteger(stock) || stock < 0) {
+    // Validar stock (permite hasta 3 decimales)
+    const stockTieneTresDecimales =
+        Math.abs(stock * 1000 - Math.round(stock * 1000)) < 1e-6;
+
+    if (!Number.isFinite(stock) || stock < 0 || !stockTieneTresDecimales) {
 
         SouvanicUI.notificar(
-            "El stock debe ser un número entero mayor o igual a cero.",
+            "El stock debe ser un número mayor o igual a cero (máximo 3 decimales).",
             "warning"
         );
+        return;
+    }
+
+    const costo = costoTexto === "" ? 0 : Number(costoTexto);
+    const costoTieneDosDecimales =
+        Math.abs(costo * 100 - Math.round(costo * 100)) < 1e-6;
+
+    if (!Number.isFinite(costo) || costo < 0 || !costoTieneDosDecimales) {
+        SouvanicUI.notificar(
+            "El costo debe ser un número mayor o igual a cero (máximo 2 decimales).",
+            "warning"
+        );
+        return;
+    }
+
+    if (codigoBarras.length > 60) {
+        SouvanicUI.notificar("El código de barras no puede superar los 60 caracteres.", "warning");
+        return;
+    }
+
+    const codigoBarrasDuplicado = codigoBarras && productosCatalogo.some(producto => {
+        const barrasExistente = String(producto.CodigoBarras || "").trim();
+        return barrasExistente === codigoBarras &&
+            producto.CodigoProducto !== originalProductCode;
+    });
+
+    if (codigoBarrasDuplicado) {
+        SouvanicUI.notificar("Ya existe un producto con ese código de barras.", "warning");
         return;
     }
 
@@ -752,7 +787,9 @@ productForm.addEventListener("submit", async function(event) {
                 categoria,
                 descripcion,
                 precio,
-                stock
+                stock,
+                costo,
+                codigoBarras
             })
         });
 
@@ -834,6 +871,8 @@ function abrirFormularioEdicionProducto(producto) {
     actualizarSelectCategorias(producto.Categoria ?? "");
     document.getElementById("precio").value = Number(producto.Precio) || 0;
     document.getElementById("stock").value = Number(producto.Stock) || 0;
+    if (codigoBarrasInput) codigoBarrasInput.value = producto.CodigoBarras || "";
+    if (costoInput) costoInput.value = Number(producto.Costo) || 0;
 
     modal.querySelector("h2").textContent = "Editar producto";
     modal.classList.add("active");
@@ -934,13 +973,17 @@ function abrirDetalleProducto(producto) {
     document.getElementById("detalleProductoTitulo").textContent =
         producto.Nombre || "Detalle del producto";
 
-    detalleProductoContenido.replaceChildren(
+    const camposDetalle = [
         crearCampoDetalleProducto("Código", producto.CodigoProducto ?? ""),
         crearCampoDetalleProducto(
             "Estado",
             producto.Activo === false ? "Inactivo" : "Activo"
         ),
         crearCampoDetalleProducto("Categoría", producto.Categoria ?? ""),
+        crearCampoDetalleProducto(
+            "Código de barras",
+            String(producto.CodigoBarras || "").trim() || "Sin código"
+        ),
         crearCampoDetalleProducto(
             "Precio de venta",
             formatoPrecioProducto(producto.Precio)
@@ -957,10 +1000,111 @@ function abrirDetalleProducto(producto) {
             "Descripción",
             String(producto.Descripcion || "").trim() || "Sin descripción"
         )
-    );
+    ];
+
+    if (esAdministrador()) {
+        camposDetalle.splice(4, 0,
+            crearCampoDetalleProducto("Costo", formatoPrecioProducto(producto.Costo))
+        );
+    }
+
+    detalleProductoContenido.replaceChildren(...camposDetalle);
+
+    cargarVariantesProducto(producto.CodigoProducto);
 
     modalDetalleProducto.classList.add("active");
 }
+
+async function cargarVariantesProducto(codigoProducto) {
+    const lista = document.getElementById("listaVariantesProducto");
+    const form = document.getElementById("formNuevaVariante");
+    if (!lista) return;
+    if (form) form.hidden = !esAdministrador();
+    lista.innerHTML = '<span style="font-size:12.5px;color:var(--color-texto-secundario);">Cargando variantes...</span>';
+
+    try {
+        const res = await fetchAutenticado(`/catalogo/variantes/${encodeURIComponent(codigoProducto)}`);
+        if (!res.ok) {
+            lista.innerHTML = "";
+            return;
+        }
+        const variantes = await res.json();
+        lista.innerHTML = "";
+
+        if (!Array.isArray(variantes) || variantes.length === 0) {
+            lista.innerHTML = '<span style="font-size:12.5px;color:var(--color-texto-secundario);">Sin variantes registradas.</span>';
+            return;
+        }
+
+        variantes.forEach(v => {
+            const fila = document.createElement("div");
+            fila.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:6px 10px;background:var(--color-fondo-sutil);border-radius:6px;font-size:13px;";
+            const info = document.createElement("span");
+            info.textContent = [v.Talla ? `Talla: ${v.Talla}` : "", v.Color ? `Color: ${v.Color}` : "", v.SKU ? `SKU: ${v.SKU}` : "", `Stock: ${v.Stock}`].filter(Boolean).join(" · ");
+            fila.appendChild(info);
+
+            if (esAdministrador()) {
+                const btnDel = document.createElement("button");
+                btnDel.type = "button";
+                btnDel.className = "btn-cancelar";
+                btnDel.style.padding = "3px 8px";
+                btnDel.innerHTML = '<i class="bi bi-trash3"></i>';
+                btnDel.title = "Eliminar variante";
+                btnDel.addEventListener("click", async () => {
+                    const confirmar = await SouvanicUI.confirmar({
+                        titulo: "Eliminar variante",
+                        mensaje: `¿Eliminar la variante "${info.textContent}"?`,
+                        confirmar: "Eliminar",
+                        cancelar: "Cancelar",
+                        peligro: true
+                    });
+                    if (!confirmar) return;
+                    const r = await fetchAutenticado(`/catalogo/variantes/${v.IdVariante}`, { method: "DELETE" });
+                    if (r.ok) {
+                        SouvanicUI.notificar("Variante eliminada.", "success");
+                        cargarVariantesProducto(codigoProducto);
+                    } else {
+                        SouvanicUI.notificar("No se pudo eliminar la variante.", "error");
+                    }
+                });
+                fila.appendChild(btnDel);
+            }
+            lista.appendChild(fila);
+        });
+    } catch (e) {
+        lista.innerHTML = "";
+    }
+}
+
+document.getElementById("formNuevaVariante")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    if (!productoSeleccionadoOpciones) return;
+    const talla = document.getElementById("varTalla").value.trim();
+    const color = document.getElementById("varColor").value.trim();
+    const sku = document.getElementById("varSku").value.trim();
+    const stock = Number(document.getElementById("varStock").value || 0);
+
+    try {
+        const res = await fetchAutenticado("/catalogo/variantes", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                codigoProducto: productoSeleccionadoOpciones.CodigoProducto,
+                talla,
+                color,
+                sku,
+                stock
+            })
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.mensaje || "No se pudo agregar la variante.");
+        e.target.reset();
+        SouvanicUI.notificar("Variante agregada.", "success");
+        cargarVariantesProducto(productoSeleccionadoOpciones.CodigoProducto);
+    } catch (err) {
+        SouvanicUI.notificar(err.message, "error");
+    }
+});
 
 function cerrarDetalleProducto() {
     if (modalDetalleProducto) {

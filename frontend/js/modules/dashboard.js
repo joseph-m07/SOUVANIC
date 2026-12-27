@@ -307,6 +307,34 @@ async function cargarAlertasInventario() {
         if (!tabla) return;
         tabla.innerHTML = "";
 
+        // Consultar lotes vencidos o próximos a vencer
+        try {
+            const resLotes = await fetchAutenticado("/catalogo/lotes");
+            if (resLotes.ok) {
+                const lotes = await resLotes.json();
+                const criticosLotes = (Array.isArray(lotes) ? lotes : []).filter(
+                    l => l.estadoVencimiento === "Vencido" || l.estadoVencimiento === "Por vencer"
+                );
+                let banner = document.getElementById("bannerLotesDashboard");
+                if (criticosLotes.length > 0) {
+                    if (!banner) {
+                        banner = document.createElement("div");
+                        banner.id = "bannerLotesDashboard";
+                        banner.style.cssText = "margin-bottom:12px;padding:10px 14px;border-radius:8px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;";
+                        tabla.closest(".bento-card, .recent-sales, section")?.insertBefore(banner, tabla.closest(".table-responsive, table"));
+                    }
+                    const vencidos = criticosLotes.filter(l => l.estadoVencimiento === "Vencido").length;
+                    const porVencer = criticosLotes.length - vencidos;
+                    banner.innerHTML = `
+                        <span><i class="bi bi-calendar-x"></i> <strong>Alertas de vencimiento:</strong> ${vencidos} lote(s) vencido(s) y ${porVencer} próximo(s) a vencer (30 días).</span>
+                        <a href="inventario.html#lotes" style="color:#92400e;font-weight:700;text-decoration:underline;">Ver lotes</a>
+                    `;
+                } else if (banner) {
+                    banner.remove();
+                }
+            }
+        } catch (_) {}
+
         if (productos.length === 0) {
             const fila = document.createElement("tr");
             fila.innerHTML = `

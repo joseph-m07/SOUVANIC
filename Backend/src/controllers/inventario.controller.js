@@ -1,6 +1,6 @@
 "use strict";
 
-const { sql, config } = require("../config/database");
+const { sql, config, isSqlite } = require("../config/database");
 const { neurona } = require("../core/neurona");
 
 async function obtenerAlertas(req, res) {
@@ -82,7 +82,7 @@ async function registrarMovimiento(req, res) {
         const pool = await sql.connect(config);
         transaction = new sql.Transaction(pool);
 
-        await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+        await transaction.begin(isSqlite ? undefined : sql.ISOLATION_LEVEL.SERIALIZABLE);
 
         const resultado = await new sql.Request(transaction)
             .input("codigo", sql.VarChar(29), codigoProducto)
