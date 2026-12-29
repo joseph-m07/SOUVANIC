@@ -1,0 +1,98 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <script>
+        if (!sessionStorage.getItem("token")) {
+            window.location.replace("index.html");
+        }
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Calendario Operativo | SOUVANIC</title>
+    <link rel="icon" type="image/png" href="../assets/Logo.png">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/souvanic-techmin.css?v=12">
+    <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <img src="../assets/Logo.png" alt="Logotipo Nicaragua Souvenir">
+            <h2>SOUVANIC</h2>
+        </div>
+
+        <nav>
+            <a href="dashboard.html"><i class="bi bi-speedometer2"></i> Dashboard</a>
+            <div class="sidebar-bottom"></div>
+        </nav>
+
+        <div class="decoracion-momotombo" aria-hidden="true">
+            <svg viewBox="0 0 250 120" xmlns="http://www.w3.org/2000/svg">
+                <path d="M 0 120 L 20 108 L 45 100 L 65 88 L 83 72 L 101 51 L 115 31 L 125 20 L 136 32 L 151 53 L 169 75 L 190 91 L 215 103 L 250 115 L 250 120 Z" fill="currentColor"/>
+            </svg>
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <div class="module-header">
+            <div class="module-header-info">
+                <h1>Calendario Operativo</h1>
+                <p>Visualizá fechas reales de entregas, vencimientos de lotes, compras y actividad comercial según la sucursal activa.</p>
+            </div>
+        </div>
+
+        <div class="sv-calendario-layout">
+            <section class="sv-cal-panel">
+                <div class="sv-cal-toolbar">
+                    <div class="sv-cal-nav">
+                        <button type="button" id="calBtnAnterior" class="btn-secundario" title="Período anterior">
+                            <i class="bi bi-chevron-left"></i>
+                        </button>
+                        <button type="button" id="calBtnHoy" class="btn-secundario">Hoy</button>
+                        <button type="button" id="calBtnSiguiente" class="btn-secundario" title="Siguiente período">
+                            <i class="bi bi-chevron-right"></i>
+                        </button>
+                        <h2 id="calMesTitulo" class="sv-cal-mes-titulo">Cargando...</h2>
+                    </div>
+                    <div class="sv-cal-nav">
+                        <button type="button" id="calVistaMes" class="btn-primario">Mes</button>
+                        <button type="button" id="calVistaSemana" class="btn-secundario">Semana</button>
+                    </div>
+                </div>
+
+                <div class="sv-cal-grid" id="calGrid"></div>
+
+                <div class="sv-cal-leyenda">
+                    <span><span class="sv-cal-pill sv-pill-delivery">Entregas / Delivery</span></span>
+                    <span><span class="sv-cal-pill sv-pill-compra">Compras</span></span>
+                    <span><span class="sv-cal-pill sv-pill-venta">Facturación</span></span>
+                </div>
+            </section>
+
+            <aside class="sv-cal-panel" id="calPanelDetalle">
+                <h2 style="margin:0 0 6px;font-size:16px;color:#092b48;" id="calDetalleFecha">Seleccioná un día</h2>
+                <p style="font-size:12.5px;color:#64748b;margin:0 0 12px;" id="calDetalleSub">Hacé clic en cualquier fecha del calendario para ver sus eventos reales.</p>
+                <div id="calDetalleLista" style="display:flex;flex-direction:column;gap:8px;"></div>
+            </aside>
+        </div>
+
+    </main>
+
+</div>
+
+<script src="../js/core/neurona.js"></script>
+<script src="../js/core/auth.js"></script>
+<script src="../js/core/notificaciones.js"></script>
+<script src="../js/core/sidebar.js?v=7"></script>
+<script src="../js/modules/calendario.js"></script>
+
+</body>
+</html>

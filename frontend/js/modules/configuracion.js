@@ -83,7 +83,8 @@ async function cargarUsuarios() {
             const t1 = document.createElement("td"); t1.textContent = u.Nombre;
             const t2 = document.createElement("td"); t2.textContent = u.Usuario;
             const t3 = document.createElement("td");
-            t3.textContent = u.SucursalNombre ? `${u.Rol} · ${u.SucursalNombre}` : `${u.Rol} · General`;
+            const rolLabel = typeof window.obtenerEtiquetaRol === "function" ? window.obtenerEtiquetaRol(u.Rol) : u.Rol;
+            t3.textContent = u.SucursalNombre ? `${rolLabel} · ${u.SucursalNombre}` : `${rolLabel} · General`;
             const t4 = document.createElement("td");
             const b = document.createElement("span");
             b.className = `status ${u.Activo ? "disponible" : "agotado"}`;
@@ -205,26 +206,216 @@ async function cargarUsuarios() {
     }
 }
 
+const EVENTOS_NEURONA_META = {
+    "auth:login_exitoso": { titulo: "Inicio de sesión exitoso", categoria: "Seguridad" },
+    "auth:login_fallido": { titulo: "Intento de inicio de sesión fallido", categoria: "Seguridad" },
+    "sucursal:actualizada": { titulo: "Sucursal actualizada", categoria: "Sucursales" },
+    "sucursal:creada": { titulo: "Sucursal creada", categoria: "Sucursales" },
+    "sucursal:historicos_asignados": { titulo: "Históricos asignados a sucursal", categoria: "Sucursales" },
+    "usuario:creado": { titulo: "Usuario creado", categoria: "Seguridad" },
+    "usuario:actualizado": { titulo: "Usuario actualizado", categoria: "Seguridad" },
+    "usuario:estado_actualizado": { titulo: "Estado de usuario actualizado", categoria: "Seguridad" },
+    "usuario:eliminado": { titulo: "Usuario eliminado", categoria: "Seguridad" },
+    "factura:creada": { titulo: "Factura emitida", categoria: "Facturación" },
+    "factura:anulada": { titulo: "Factura anulada", categoria: "Facturación" },
+    "factura:actualizada": { titulo: "Factura actualizada", categoria: "Facturación" },
+    "inventario:ajustado": { titulo: "Ajuste de inventario", categoria: "Inventario" },
+    "producto:creado": { titulo: "Producto creado", categoria: "Inventario" },
+    "producto:actualizado": { titulo: "Producto actualizado", categoria: "Inventario" },
+    "recepcion:creada": { titulo: "Recepción registrada", categoria: "Inventario" },
+    "traslado:creado": { titulo: "Traslado registrado", categoria: "Inventario" }
+};
+
+const ORIGENES_NEURONA_LABELS = {
+    "auth.controller": "Autenticación",
+    "sucursales.controller": "Gestión de Sucursales",
+    "configuracion.controller": "Configuración y Usuarios",
+    "facturas.controller": "Facturación",
+    "inventario.controller": "Inventario",
+    "productos.controller": "Catálogo de Productos",
+    "compras.controller": "Compras",
+    "recepciones.controller": "Recepciones",
+    "traslados.controller": "Traslados",
+    "caja.controller": "Caja",
+    "gastos.controller": "Gastos",
+    "clientes.controller": "Clientes",
+    "devoluciones.controller": "Devoluciones",
+    "sistema": "Sistema"
+};
+
+let eventosNeuronaCache = [];
+
+function obtenerMetaEventoNeurona(clave) {
+    const k = String(clave || "").trim();
+    if (EVENTOS_NEURONA_META[k]) return EVENTOS_NEURONA_META[k];
+    const [dom, acc] = k.split(":");
+    let categoria = "Sistema";
+    if (dom === "sucursal") categoria = "Sucursales";
+    else if (dom === "auth" || dom === "usuario" || dom === "negocio") categoria = "Seguridad";
+    else if (dom === "factura" || dom === "abono" || dom === "devolucion") categoria = "Facturación";
+    else if (["inventario", "producto", "recepcion", "traslado"].includes(dom)) categoria = "Inventario";
+    const titulo = k ? `${dom ? dom.charAt(0).toUpperCase() + dom.slice(1) : "Evento"}${acc ? `: ${acc.replace(/_/g, " ")}` : ""}` : "Evento del sistema";
+    return { titulo, categoria };
+}
+
+function obtenerEtiquetaOrigenNeurona(origen) {
+    const raw = String(origen || "sistema").trim();
+    return ORIGENES_NEURONA_LABELS[raw] || raw;
+}
+
+function formatearFechaNeurona(ev) {
+    const raw = ev.timestamp || ev.marcaTiempo || ev.fecha || ev.createdAt;
+    if (!raw) return { principal: "—", relativa: "", iso: "" };
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return { principal: "—", relativa: "", iso: String(raw) };
+
+    const fechaStr = d.toLocaleString("es-NI", {
+        timeZone: "America/Managua",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+    }).replace(",", "");
+
+    const diffSeg = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    let relativa = "ahora";
+    if (diffSeg >= 86400) relativa = `hace ${Math.floor(diffSeg / 86400)} d`;
+    else if (diffSeg >= 3600) relativa = `hace ${Math.floor(diffSeg / 3600)} h`;
+    else if (diffSeg >= 60) relativa = `hace ${Math.floor(diffSeg / 60)} min`;
+    else if (diffSeg >= 5) relativa = `hace ${diffSeg} s`;
+
+    return { principal: fechaStr, relativa, iso: d.toISOString() };
+}
+
+function resumirDetalleNeurona(ev) {
+    const p = ev.payload && typeof ev.payload === "object" ? ev.payload : {};
+    const rolLegible = (r) => (typeof window.obtenerEtiquetaRol === "function" ? window.obtenerEtiquetaRol(r) : r);
+
+    if (ev.evento === "sucursal:actualizada") {
+        const estado = p.activa === false ? "Inactiva" : "Activa";
+        return `Sucursal "${p.nombre || "—"}" (#${p.idSucursal ?? "?"}) marcada como ${estado}.`;
+    }
+    if (ev.evento === "sucursal:creada") {
+        return `Sucursal "${p.nombre || "—"}" registrada en el sistema.`;
+    }
+    if (ev.evento === "sucursal:historicos_asignados") {
+        return `Registros históricos (${p.tabla || "todas"}) asignados a sucursal #${p.idSucursal ?? "?"}.`;
+    }
+    if (ev.evento === "auth:login_exitoso") {
+        const uid = p.idUsuario ?? ev.idUsuario ?? "?";
+        const rol = rolLegible(p.rol || "Usuario");
+        const alcance = p.alcance === "global"
+            ? "Todas las sucursales"
+            : (p.idSucursal ? `Sucursal #${p.idSucursal}` : "Sucursal asignada");
+        return `Usuario #${uid} (${rol}) inició sesión · Alcance: ${alcance}.`;
+    }
+    if (ev.evento === "auth:login_fallido") {
+        return `Intento fallido para usuario "${p.usuario || "—"}".`;
+    }
+
+    const pares = Object.entries(p).slice(0, 4).map(([k, v]) => {
+        const val = k.toLowerCase() === "rol" ? rolLegible(v) : (typeof v === "object" ? JSON.stringify(v) : String(v));
+        return `${k}: ${val}`;
+    });
+    return pares.length > 0 ? pares.join(" · ") : "Sin detalles adicionales.";
+}
+
+function renderizarEventosNeurona() {
+    const texto = String(document.getElementById("filtroNeuronaTexto")?.value || "").trim().toLowerCase();
+    const cat = document.getElementById("filtroNeuronaCategoria")?.value || "todos";
+    const conteoEl = document.getElementById("neuronaConteo");
+
+    const filtrados = eventosNeuronaCache.filter(ev => {
+        const meta = obtenerMetaEventoNeurona(ev.evento);
+        if (cat !== "todos" && meta.categoria !== cat) return false;
+        if (!texto) return true;
+        const origenTxt = obtenerEtiquetaOrigenNeurona(ev.origen);
+        const detalleTxt = resumirDetalleNeurona(ev);
+        const haystack = `${ev.evento || ""} ${meta.titulo} ${meta.categoria} ${ev.origen || ""} ${origenTxt} ${detalleTxt} ${JSON.stringify(ev.payload || {})}`.toLowerCase();
+        return haystack.includes(texto);
+    });
+
+    if (conteoEl) {
+        conteoEl.textContent = `${filtrados.length} de ${eventosNeuronaCache.length} evento(s)`;
+    }
+
+    if (filtrados.length === 0) {
+        mostrarEstadoTabla(tbodyNeurona, { columnas: 4, tipo: "vacio", titulo: "No hay eventos que coincidan con el filtro" });
+        return;
+    }
+
+    tbodyNeurona.innerHTML = "";
+    filtrados.slice(0, 50).forEach(ev => {
+        const tr = document.createElement("tr");
+        const meta = obtenerMetaEventoNeurona(ev.evento);
+        const fecha = formatearFechaNeurona(ev);
+        const origenLabel = obtenerEtiquetaOrigenNeurona(ev.origen);
+        const resumen = resumirDetalleNeurona(ev);
+
+        const tdFecha = document.createElement("td");
+        tdFecha.title = fecha.iso || "";
+        tdFecha.innerHTML = `<div class="sv-neurona-fecha"><strong>${fecha.principal}</strong>${fecha.relativa ? `<small>${fecha.relativa}</small>` : ""}</div>`;
+
+        const tdEvento = document.createElement("td");
+        const badgeSlug = meta.categoria.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        tdEvento.title = ev.evento || "";
+        tdEvento.innerHTML = `
+            <div class="sv-neurona-evento">
+                <strong>${String(meta.titulo).replace(/</g, "&lt;")}</strong>
+                <div class="sv-neurona-evento-meta">
+                    <span class="sv-neurona-badge sv-neurona-badge--${badgeSlug}">${meta.categoria}</span>
+                    <small>${String(ev.evento || "").replace(/</g, "&lt;")}</small>
+                </div>
+            </div>
+        `;
+
+        const tdOrigen = document.createElement("td");
+        tdOrigen.title = ev.origen || "sistema";
+        tdOrigen.innerHTML = `<span class="sv-neurona-origen">${String(origenLabel).replace(/</g, "&lt;")}</span>`;
+
+        const tdDetalle = document.createElement("td");
+        const pResumen = document.createElement("div");
+        pResumen.className = "sv-neurona-detalle-resumen";
+        pResumen.textContent = resumen;
+
+        const btnJson = document.createElement("button");
+        btnJson.type = "button";
+        btnJson.className = "sv-btn-json";
+        btnJson.textContent = "Ver JSON";
+
+        const preJson = document.createElement("pre");
+        preJson.className = "sv-json-pre";
+        preJson.hidden = true;
+        preJson.textContent = JSON.stringify(ev.payload || {}, null, 2);
+
+        btnJson.addEventListener("click", () => {
+            const abrir = preJson.hidden;
+            preJson.hidden = !abrir;
+            btnJson.textContent = abrir ? "Ocultar JSON" : "Ver JSON";
+        });
+
+        tdDetalle.append(pResumen, btnJson, preJson);
+        tr.append(tdFecha, tdEvento, tdOrigen, tdDetalle);
+        tbodyNeurona.appendChild(tr);
+    });
+}
+
+document.getElementById("filtroNeuronaTexto")?.addEventListener("input", renderizarEventosNeurona);
+document.getElementById("filtroNeuronaCategoria")?.addEventListener("change", renderizarEventosNeurona);
+
 async function cargarNeurona() {
     try {
         const res = await fetchAutenticado("/neurona/eventos");
         if (!res.ok) throw new Error("No se pudieron cargar los eventos de Neurona.");
         const data = await res.json();
-        const eventos = Array.isArray(data) ? data : (data.eventos || []);
-        if (eventos.length === 0) {
-            mostrarEstadoTabla(tbodyNeurona, { columnas: 4, tipo: "vacio", titulo: "Sin eventos registrados" });
-            return;
+        eventosNeuronaCache = Array.isArray(data) ? data : (data.eventos || []);
+        const syncEl = document.getElementById("neuronaSyncTexto");
+        if (syncEl) {
+            syncEl.textContent = `Última sincronización: ${new Date().toLocaleTimeString("es-NI", { timeZone: "America/Managua", hour12: false })}`;
         }
-        tbodyNeurona.innerHTML = "";
-        eventos.slice(0, 25).forEach(ev => {
-            const tr = document.createElement("tr");
-            const t1 = document.createElement("td"); t1.textContent = ev.marcaTiempo ? new Date(ev.marcaTiempo).toLocaleString("es-NI") : "—";
-            const t2 = document.createElement("td"); t2.textContent = ev.evento || "—";
-            const t3 = document.createElement("td"); t3.textContent = ev.origen || "—";
-            const t4 = document.createElement("td"); t4.textContent = JSON.stringify(ev.payload || {});
-            tr.append(t1, t2, t3, t4);
-            tbodyNeurona.appendChild(tr);
-        });
+        renderizarEventosNeurona();
     } catch (e) {
         mostrarEstadoTabla(tbodyNeurona, { columnas: 4, tipo: "error", titulo: "Error al cargar eventos" });
     }
@@ -234,6 +425,74 @@ const userRolSel = document.getElementById("userRol");
 const wrapUserSuc = document.getElementById("wrapUserSucursal");
 const userSucSel = document.getElementById("userSucursal");
 const tbodySucursales = document.getElementById("tbodySucursales");
+const thSucursalesAcciones = document.getElementById("thSucursalesAcciones");
+const btnNuevaSucursal = document.getElementById("btnNuevaSucursal");
+const modalSucursal = document.getElementById("modalSucursal");
+const formSucursal = document.getElementById("formSucursal");
+
+const ROLES_ADMIN_GENERAL = ["Duena", "Encargada", "Administrador"];
+function esAdminGeneralActual() {
+    try {
+        const u = JSON.parse(sessionStorage.getItem("usuario") || "{}");
+        return ROLES_ADMIN_GENERAL.includes(u.rol);
+    } catch (_) {
+        return false;
+    }
+}
+
+function aplicarPermisosSucursalesUI() {
+    const permitido = esAdminGeneralActual();
+    if (btnNuevaSucursal) btnNuevaSucursal.hidden = !permitido;
+    if (thSucursalesAcciones) thSucursalesAcciones.hidden = !permitido;
+}
+
+document.getElementById("cerrarModalSucursal")?.addEventListener("click", () => cerrarModal(modalSucursal));
+document.getElementById("cancelarSucursal")?.addEventListener("click", () => cerrarModal(modalSucursal));
+
+let idSucursalEditando = null;
+
+function abrirModalSucursal(sucursal = null, modo = "editar") {
+    if (!esAdminGeneralActual()) {
+        SouvanicUI.notificar("Solo el Administrador General puede gestionar sucursales.", "warning");
+        return;
+    }
+    idSucursalEditando = sucursal ? Number(sucursal.IdSucursal) : null;
+    const tituloEl = document.getElementById("tituloModalSucursal");
+    const btnGuardar = document.getElementById("guardarSucursalBtn");
+    const inpNombre = document.getElementById("sucNombre");
+    const inpUbicacion = document.getElementById("sucUbicacion");
+    const selEstado = document.getElementById("sucEstado");
+    const inpTelefono = document.getElementById("sucTelefono");
+    const inpHorario = document.getElementById("sucHorario");
+    const inpNotas = document.getElementById("sucNotas");
+
+    if (sucursal) {
+        tituloEl.textContent = modo === "configurar"
+            ? `Configurar y mejorar: ${sucursal.Nombre}`
+            : `Editar sucursal: ${sucursal.Nombre}`;
+        btnGuardar.textContent = "Guardar cambios";
+        inpNombre.value = sucursal.Nombre || "";
+        inpUbicacion.value = sucursal.Ubicacion || "";
+        selEstado.value = sucursal.Activa ? "1" : "0";
+        selEstado.disabled = false;
+        inpTelefono.value = sucursal.Telefono || "";
+        inpHorario.value = sucursal.Horario || "";
+        inpNotas.value = sucursal.Notas || "";
+    } else {
+        tituloEl.textContent = "Nueva sucursal";
+        btnGuardar.textContent = "Crear sucursal";
+        formSucursal?.reset();
+        selEstado.value = "1";
+        selEstado.disabled = true;
+    }
+
+    abrirModal(modalSucursal);
+    if (modo === "configurar") {
+        inpTelefono?.focus();
+    } else {
+        inpNombre?.focus();
+    }
+}
 
 function syncVisibilidadSucursalUsuario() {
     if (!userRolSel || !wrapUserSuc) return;
@@ -243,6 +502,7 @@ function syncVisibilidadSucursalUsuario() {
 userRolSel?.addEventListener("change", syncVisibilidadSucursalUsuario);
 
 async function cargarSucursales() {
+    aplicarPermisosSucursalesUI();
     try {
         const res = await fetchAutenticado("/sucursales");
         if (!res.ok) return;
@@ -257,59 +517,118 @@ async function cargarSucursales() {
             });
         }
         if (tbodySucursales) {
+            const esAdminGen = esAdminGeneralActual();
             tbodySucursales.innerHTML = "";
+            if (!Array.isArray(lista) || lista.length === 0) {
+                mostrarEstadoTabla(tbodySucursales, { columnas: esAdminGen ? 5 : 4, tipo: "vacio", titulo: "No hay sucursales registradas" });
+                return;
+            }
             lista.forEach(s => {
                 const tr = document.createElement("tr");
-                tr.innerHTML = `
-                    <td><strong>${String(s.Nombre).replace(/</g, "&lt;")}</strong></td>
-                    <td>${String(s.Ubicacion || "—").replace(/</g, "&lt;")}</td>
-                    <td><span class="status ${s.Activa ? "disponible" : "agotado"}">${s.Activa ? "Activa" : "Inactiva"}</span></td>
-                `;
+
+                const tdNombre = document.createElement("td");
+                const strong = document.createElement("strong");
+                strong.textContent = s.Nombre || "—";
+                tdNombre.appendChild(strong);
+
+                const tdUbicacion = document.createElement("td");
+                tdUbicacion.textContent = s.Ubicacion ? s.Ubicacion : "—";
+
+                const tdOperacion = document.createElement("td");
+                const wrapOp = document.createElement("div");
+                wrapOp.className = "sv-sucursal-sub";
+                const infoTelHor = [s.Telefono, s.Horario].filter(Boolean).join(" · ");
+                const spanTop = document.createElement("span");
+                spanTop.textContent = infoTelHor || "Sin configurar";
+                wrapOp.appendChild(spanTop);
+                if (s.Notas) {
+                    const spanNotas = document.createElement("span");
+                    spanNotas.className = "sv-sucursal-notas";
+                    spanNotas.title = s.Notas;
+                    spanNotas.textContent = s.Notas;
+                    wrapOp.appendChild(spanNotas);
+                }
+                tdOperacion.appendChild(wrapOp);
+
+                const tdEstado = document.createElement("td");
+                const badge = document.createElement("span");
+                badge.className = `status ${s.Activa ? "disponible" : "agotado"}`;
+                badge.textContent = s.Activa ? "Activa" : "Inactiva";
+                tdEstado.appendChild(badge);
+
+                tr.append(tdNombre, tdUbicacion, tdOperacion, tdEstado);
+
+                if (esAdminGen) {
+                    const tdAcciones = document.createElement("td");
+                    tdAcciones.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;align-items:center;";
+
+                    const btnEditar = document.createElement("button");
+                    btnEditar.type = "button";
+                    btnEditar.className = "btn-accion-mini";
+                    btnEditar.title = `Editar ${s.Nombre}`;
+                    btnEditar.innerHTML = '<i class="bi bi-pencil"></i> Editar';
+                    btnEditar.addEventListener("click", () => abrirModalSucursal(s, "editar"));
+
+                    const btnConfig = document.createElement("button");
+                    btnConfig.type = "button";
+                    btnConfig.className = "btn-accion-mini";
+                    btnConfig.title = `Configurar y mejorar ${s.Nombre}`;
+                    btnConfig.innerHTML = '<i class="bi bi-sliders"></i> Configurar';
+                    btnConfig.addEventListener("click", () => abrirModalSucursal(s, "configurar"));
+
+                    tdAcciones.append(btnEditar, btnConfig);
+                    tr.appendChild(tdAcciones);
+                }
+
                 tbodySucursales.appendChild(tr);
             });
         }
     } catch (_) {}
 }
 
-document.getElementById("btnNuevaSucursal")?.addEventListener("click", async () => {
-    const modal = document.createElement("div");
-    modal.className = "modal active";
-    modal.innerHTML = `
-        <div class="modal-content" style="max-width:420px;">
-            <button type="button" class="close-modal" aria-label="Cerrar">×</button>
-            <h2>Nueva sucursal</h2>
-            <form id="formNuevaSucursalModal">
-                <label for="sucNombre">Nombre de la sucursal</label>
-                <input type="text" id="sucNombre" maxlength="80" required>
-                <label for="sucUbicacion">Ubicación</label>
-                <input type="text" id="sucUbicacion" maxlength="150" placeholder="Opcional">
-                <div class="modal-buttons">
-                    <button type="button" class="cancel-btn">Cancelar</button>
-                    <button type="submit" class="save-btn">Crear sucursal</button>
-                </div>
-            </form>
-        </div>
-    `;
-    document.body.appendChild(modal);
-    const cerrar = () => modal.remove();
-    modal.querySelector(".close-modal").addEventListener("click", cerrar);
-    modal.querySelector(".cancel-btn").addEventListener("click", cerrar);
-    modal.querySelector("#formNuevaSucursalModal").addEventListener("submit", async e => {
-        e.preventDefault();
-        const res = await fetchAutenticado("/sucursales", {
-            method: "POST",
+btnNuevaSucursal?.addEventListener("click", () => abrirModalSucursal(null, "editar"));
+
+formSucursal?.addEventListener("submit", async e => {
+    e.preventDefault();
+    if (!esAdminGeneralActual()) {
+        SouvanicUI.notificar("Solo el Administrador General puede modificar sucursales.", "warning");
+        return;
+    }
+    const btn = document.getElementById("guardarSucursalBtn");
+    const nombre = document.getElementById("sucNombre").value.trim();
+    const ubicacion = document.getElementById("sucUbicacion").value.trim();
+    const activa = document.getElementById("sucEstado").value === "1";
+    const telefono = document.getElementById("sucTelefono").value.trim();
+    const horario = document.getElementById("sucHorario").value.trim();
+    const notas = document.getElementById("sucNotas").value.trim();
+
+    if (!nombre) {
+        SouvanicUI.notificar("El nombre de la sucursal es obligatorio.", "warning");
+        return;
+    }
+
+    btn.disabled = true;
+    try {
+        const esEdicion = Boolean(idSucursalEditando);
+        const url = esEdicion ? `/sucursales/${idSucursalEditando}` : "/sucursales";
+        const method = esEdicion ? "PUT" : "POST";
+
+        const res = await fetchAutenticado(url, {
+            method,
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                nombre: modal.querySelector("#sucNombre").value.trim(),
-                ubicacion: modal.querySelector("#sucUbicacion").value.trim()
-            })
+            body: JSON.stringify({ nombre, ubicacion, activa, telefono, horario, notas })
         });
-        const d = await res.json();
-        if (!res.ok) return SouvanicUI.notificar(d.mensaje || "Error al crear sucursal", "error");
-        cerrar();
-        SouvanicUI.notificar("Sucursal creada correctamente.", "success");
-        cargarSucursales();
-    });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.mensaje || "No se pudo guardar la sucursal.");
+
+        cerrarModal(modalSucursal);
+        SouvanicUI.notificar(d.mensaje || "Sucursal guardada correctamente.", "success");
+        await cargarSucursales();
+    } catch (err) {
+        SouvanicUI.notificar(err.message || "Error al guardar sucursal.", "error");
+    } finally {
+        btn.disabled = false;
+    }
 });
 
 btnNuevoUsuario?.addEventListener("click", () => {

@@ -2737,7 +2737,6 @@ document.addEventListener("DOMContentLoaded", function() {
 
     cargarProductosInventario();
     cargarHistorialInventario();
-    cargarLotesInventario();
 });
 
 async function cargarLotesInventario() {

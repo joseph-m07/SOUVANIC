@@ -78,6 +78,61 @@ test("http-error: responderErrorInterno oculta error.message en NODE_ENV=product
     process.env.NODE_ENV = "development";
     responderErrorInterno(makeRes(b => { bodyDev = b; }), "Fallo interno", new Error("SQL detail"));
     assert.equal(bodyDev.error, "SQL detail");
-
     process.env.NODE_ENV = prevEnv;
+});
+
+test("auth.middleware: gestión de sucursales restringida a Administrador General (Duena/Encargada/Administrador)", () => {
+    const mwSucursales = verificarRol("Duena", "Encargada", "Administrador");
+
+    for (const rolBloqueado of ["Vendedor", "AdministradorTienda"]) {
+        let statusCode = null;
+        let nextCalled = false;
+        mwSucursales(
+            { usuario: { id: 10, rol: rolBloqueado } },
+            { status(c) { statusCode = c; return { json() {} }; } },
+            () => { nextCalled = true; }
+        );
+        assert.equal(statusCode, 403, `Rol ${rolBloqueado} debe recibir 403`);
+        assert.equal(nextCalled, false);
+    }
+
+    for (const rolPermitido of ["Duena", "Encargada", "Administrador"]) {
+        let nextCalled = false;
+        mwSucursales(
+            { usuario: { id: 1, rol: rolPermitido } },
+            { status() { return { json() {} }; } },
+            () => { nextCalled = true; }
+        );
+        assert.equal(nextCalled, true, `Rol ${rolPermitido} debe estar autorizado`);
+    }
+});
+
+test("codigo-secuencial: genera PRD-000001 / CLI-000001 y salta registros existentes", async () => {
+    const { calcularSiguienteCodigo, esErrorConflictoUnico } = require("../utils/codigo-secuencial.util");
+
+    const mockFactory = (rows) => ({
+        request() {
+            return {
+                input() { return this; },
+                async query() { return { recordset: rows }; }
+            };
+        }
+    });
+
+    const sigProdVacio = await calcularSiguienteCodigo(mockFactory([]), {
+        tabla: "Productos",
+        columna: "CodigoProducto",
+        prefijo: "PRD",
+        longitud: 6
+    });
+    assert.equal(sigProdVacio, "PRD-000001");
+
+    const sigCli = await calcularSiguienteCodigo(
+        mockFactory([{ Codigo: "CLI-0001" }, { Codigo: "CLI-000005" }]),
+        { tabla: "Clientes", columna: "IdCliente", prefijo: "CLI", longitud: 6, excluir: ["CONSUMIDOR-FINAL"] }
+    );
+    assert.equal(sigCli, "CLI-000006");
+
+    assert.equal(esErrorConflictoUnico({ message: "UNIQUE constraint failed: Productos.CodigoProducto" }), true);
+    assert.equal(esErrorConflictoUnico({ number: 2627, message: "Violation of PRIMARY KEY" }), true);
 });

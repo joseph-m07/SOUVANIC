@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 
 <head>
@@ -20,6 +20,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/souvanic-techmin.css?v=12">
     <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
 </head>
 
@@ -443,34 +444,6 @@
             </div>
 
         </section>
-
-
-        <!-- LOTES Y VENCIMIENTOS -->
-        <section class="recent-sales" id="lotes">
-            <div class="inventario-stock-encabezado">
-                <h2>Lotes y vencimientos (Pulpería)</h2>
-                <button type="button" class="btn-primario" id="btnAbrirNuevoLote">
-                    <i class="bi bi-calendar-plus" aria-hidden="true"></i> Registrar lote
-                </button>
-            </div>
-            <div class="table-responsive">
-                <table class="tabla-socios-lista">
-                    <thead>
-                        <tr>
-                            <th>Código</th>
-                            <th>Producto</th>
-                            <th>N° Lote</th>
-                            <th>Vencimiento</th>
-                            <th>Cantidad</th>
-                            <th>Estado</th>
-                        </tr>
-                    </thead>
-                    <tbody id="lotesVencimientoBody">
-                        <tr class="fila-estado"><td colspan="6" class="celda-estado">Cargando lotes...</td></tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
     </main>
 
 </div>
@@ -796,7 +769,7 @@
 </div>
 
 
-<script src="../js/core/sidebar.js"></script>
+<script src="../js/core/sidebar.js?v=7"></script>
 <script src="../js/core/neurona.js"></script>
     <script src="../js/core/auth.js"></script>
 <script src="../js/core/notificaciones.js"></script>
@@ -820,28 +793,6 @@ if (!esAdministrador()) {
 </script>
 
 <script src="../js/modules/inventario.js"></script>
-
-
-<div class="modal" id="modalNuevoLote">
-    <div class="modal-content" role="dialog" aria-modal="true" style="max-width:440px;">
-        <button type="button" class="close-modal" id="cerrarModalLote" aria-label="Cerrar">×</button>
-        <h2>Registrar lote de vencimiento</h2>
-        <form id="formNuevoLote">
-            <label for="loteCodigoProducto">Código de producto</label>
-            <input type="text" id="loteCodigoProducto" required placeholder="Ej. PROD-001">
-            <label for="loteNumero">Número de lote</label>
-            <input type="text" id="loteNumero" maxlength="60" required placeholder="Ej. L-2026-01">
-            <label for="loteFechaVencimiento">Fecha de vencimiento</label>
-            <input type="date" id="loteFechaVencimiento" required>
-            <label for="loteCantidad">Cantidad</label>
-            <input type="number" id="loteCantidad" step="0.001" min="0.001" value="1" required>
-            <div class="modal-buttons">
-                <button type="button" class="cancel-btn" id="cancelarNuevoLote">Cancelar</button>
-                <button type="submit" class="save-btn">Guardar lote</button>
-            </div>
-        </form>
-    </div>
-</div>
 
 <!-- MODAL CARGA INICIAL POR SUCURSAL -->
 <div class="modal" id="modalCargaInicial">

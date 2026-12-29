@@ -188,9 +188,134 @@ async function cargarEstadisticas() {
             renderizarGraficoVentas(datos.VentasTendencia);
         }
 
+        // Resumen multisucursal (solo roles globales en vista consolidada)
+        renderizarResumenMultisucursal(datos);
+
     } catch (error) {
         console.error("Error al cargar estadísticas principales:", error);
     }
+}
+
+function renderizarResumenMultisucursal(datos) {
+    let panel = document.getElementById("panelMultisucursalDashboard");
+    if (!Array.isArray(datos.VentasPorSucursal) || datos.VentasPorSucursal.length === 0) {
+        if (panel) panel.hidden = true;
+        return;
+    }
+
+    if (!panel) {
+        panel = document.createElement("section");
+        panel.id = "panelMultisucursalDashboard";
+        panel.className = "bento-panel";
+        panel.style.marginBottom = "18px";
+        const anchor = document.getElementById("seccionAnalisisFinanciero");
+        if (anchor && anchor.parentNode) {
+            anchor.parentNode.insertBefore(panel, anchor);
+        } else {
+            document.querySelector(".main-content")?.appendChild(panel);
+        }
+    }
+
+    const totalMesGlobal = datos.VentasPorSucursal.reduce((acc, s) => acc + Number(s.VentasMes || 0), 0);
+    const maxVenta = Math.max(0, ...datos.VentasPorSucursal.map(s => Number(s.VentasMes || 0)));
+    const recPend = Number(datos.RecepcionesPendientes || 0);
+    const trasPend = Number(datos.TrasladosPendientes || 0);
+
+    const obtenerMetaSucursal = (nombre, idx) => {
+        const n = String(nombre || "").toLowerCase();
+        if (n.includes("bellarte")) return { icono: "bi-gem", variante: "bellarte" };
+        if (n.includes("anche")) return { icono: "bi-bag-heart", variante: "anche" };
+        if (n.includes("acuarela")) return { icono: "bi-palette", variante: "acuarela" };
+        if (n.includes("shoppin")) return { icono: "bi-building", variante: "shoppin" };
+        const fallbacks = ["bellarte", "anche", "acuarela", "shoppin"];
+        return { icono: "bi-shop", variante: fallbacks[idx % fallbacks.length] };
+    };
+
+    panel.hidden = false;
+    panel.innerHTML = `
+        <div class="panel-encabezado">
+            <div>
+                <h2><i class="bi bi-shops"></i> Desempeño por Sucursal (Mes en curso)</h2>
+                <p class="panel-subtitulo">Comparación consolidada de las tiendas activas · Total: <strong>${formatoCordobas(totalMesGlobal)}</strong></p>
+            </div>
+            <div class="sv-ms-acciones">
+                <a href="recepciones.html" class="sv-ms-pill">
+                    <span class="sv-ms-pill-ico sv-ms-pill-ico--rec"><i class="bi bi-box-arrow-in-down"></i></span>
+                    <span>Recepciones pendientes</span>
+                    <strong>${recPend}</strong>
+                </a>
+                <a href="traslados.html" class="sv-ms-pill">
+                    <span class="sv-ms-pill-ico sv-ms-pill-ico--tras"><i class="bi bi-arrow-left-right"></i></span>
+                    <span>Traslados pendientes</span>
+                    <strong>${trasPend}</strong>
+                </a>
+            </div>
+        </div>
+        <div class="sv-ms-grid">
+            ${datos.VentasPorSucursal.map((s, idx) => {
+                const v = Number(s.VentasMes || 0);
+                const fac = Number(s.FacturasMes || 0);
+                const ticketProm = fac > 0 ? (v / fac) : 0;
+                const pctBarra = maxVenta > 0 ? Math.round((v / maxVenta) * 100) : 0;
+                const pctShare = totalMesGlobal > 0 ? ((v / totalMesGlobal) * 100).toFixed(1) : "0.0";
+                const meta = obtenerMetaSucursal(s.Nombre, idx);
+                const esLider = maxVenta > 0 && v === maxVenta;
+                const estadoTexto = esLider ? "Líder del mes" : (v > 0 ? "Activa" : "Sin ventas");
+                const estadoClase = esLider ? "sv-ms-estado--lider" : (v > 0 ? "sv-ms-estado--activa" : "sv-ms-estado--inactiva");
+
+                return `
+                    <article class="sv-ms-card sv-ms-card--${meta.variante}" data-sucursal-id="${s.IdSucursal}" data-sucursal-nombre="${escapeHtml(s.Nombre)}" role="button" tabindex="0" title="Cambiar a sucursal ${escapeHtml(s.Nombre)}">
+                        <div class="sv-ms-card-top">
+                            <span class="sv-ms-store-ico"><i class="bi ${meta.icono}"></i></span>
+                            <div class="sv-ms-badges">
+                                <span class="sv-ms-estado ${estadoClase}">${estadoTexto}</span>
+                                <span class="sv-ms-share">${pctShare}%</span>
+                            </div>
+                        </div>
+                        <h3 class="sv-ms-nombre">${escapeHtml(s.Nombre)}</h3>
+                        <p class="sv-ms-monto">${formatoCordobas(v)}</p>
+                        <div class="sv-ms-metrics">
+                            <div class="sv-ms-metric-item">
+                                <span class="sv-ms-metric-label">Facturas</span>
+                                <strong class="sv-ms-metric-val">${formatoNumero(fac)}</strong>
+                            </div>
+                            <div class="sv-ms-metric-item">
+                                <span class="sv-ms-metric-label">Ticket prom.</span>
+                                <strong class="sv-ms-metric-val">${formatoCordobas(ticketProm)}</strong>
+                            </div>
+                        </div>
+                        <div class="sv-ms-progress-wrap">
+                            <div class="sv-ms-bar-bg">
+                                <div class="sv-ms-bar-fill" style="width:${pctBarra}%;"></div>
+                            </div>
+                            <div class="sv-ms-card-foot">
+                                <span>Participación: ${pctShare}%</span>
+                                <span class="sv-ms-ir">Operar <i class="bi bi-arrow-right-short"></i></span>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join("")}
+        </div>
+    `;
+
+    panel.querySelectorAll(".sv-ms-card").forEach(card => {
+        const irASucursal = () => {
+            const id = card.dataset.sucursalId;
+            const nom = card.dataset.sucursalNombre || "";
+            if (!id) return;
+            sessionStorage.setItem("souvanic_sucursal_activa", id);
+            sessionStorage.setItem("souvanic_sucursal_nombre", nom);
+            window.location.reload();
+        };
+        card.addEventListener("click", irASucursal);
+        card.addEventListener("keydown", e => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                irASucursal();
+            }
+        });
+    });
 }
 
 
@@ -306,34 +431,6 @@ async function cargarAlertasInventario() {
 
         if (!tabla) return;
         tabla.innerHTML = "";
-
-        // Consultar lotes vencidos o próximos a vencer
-        try {
-            const resLotes = await fetchAutenticado("/catalogo/lotes");
-            if (resLotes.ok) {
-                const lotes = await resLotes.json();
-                const criticosLotes = (Array.isArray(lotes) ? lotes : []).filter(
-                    l => l.estadoVencimiento === "Vencido" || l.estadoVencimiento === "Por vencer"
-                );
-                let banner = document.getElementById("bannerLotesDashboard");
-                if (criticosLotes.length > 0) {
-                    if (!banner) {
-                        banner = document.createElement("div");
-                        banner.id = "bannerLotesDashboard";
-                        banner.style.cssText = "margin-bottom:12px;padding:10px 14px;border-radius:8px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;";
-                        tabla.closest(".bento-card, .recent-sales, section")?.insertBefore(banner, tabla.closest(".table-responsive, table"));
-                    }
-                    const vencidos = criticosLotes.filter(l => l.estadoVencimiento === "Vencido").length;
-                    const porVencer = criticosLotes.length - vencidos;
-                    banner.innerHTML = `
-                        <span><i class="bi bi-calendar-x"></i> <strong>Alertas de vencimiento:</strong> ${vencidos} lote(s) vencido(s) y ${porVencer} próximo(s) a vencer (30 días).</span>
-                        <a href="inventario.html#lotes" style="color:#92400e;font-weight:700;text-decoration:underline;">Ver lotes</a>
-                    `;
-                } else if (banner) {
-                    banner.remove();
-                }
-            }
-        } catch (_) {}
 
         if (productos.length === 0) {
             const fila = document.createElement("tr");

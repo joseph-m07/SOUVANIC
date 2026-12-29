@@ -29,6 +29,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/souvanic-techmin.css?v=12">
     <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
 </head>
 
@@ -103,8 +104,8 @@
         </section>
 
         <section class="products-table" style="margin-top:24px;">
-            <div class="module-header-info" style="padding:16px 20px 8px;display:flex;justify-content:space-between;align-items:center;">
-                <h2 style="margin:0;font-size:17px;">Usuarios y Roles</h2>
+            <div class="sv-section-header">
+                <h2>Usuarios y Roles</h2>
                 <button type="button" id="btnNuevoUsuario" class="btn-primario">
                     <i class="bi bi-person-plus"></i> Nuevo usuario
                 </button>
@@ -126,8 +127,8 @@
         </section>
 
         <section class="products-table" style="margin-top:24px;">
-            <div class="module-header-info" style="padding:16px 20px 8px;display:flex;justify-content:space-between;align-items:center;">
-                <h2 style="margin:0;font-size:17px;">Sucursales</h2>
+            <div class="sv-section-header">
+                <h2>Sucursales</h2>
                 <button type="button" id="btnNuevaSucursal" class="btn-primario">
                     <i class="bi bi-shop"></i> Nueva sucursal
                 </button>
@@ -138,7 +139,9 @@
                         <tr>
                             <th>Nombre</th>
                             <th>Ubicación</th>
+                            <th>Operación</th>
                             <th>Estado</th>
+                            <th id="thSucursalesAcciones">Acciones</th>
                         </tr>
                     </thead>
                     <tbody id="tbodySucursales"></tbody>
@@ -147,11 +150,28 @@
         </section>
 
         <section class="products-table" style="margin-top:24px;">
-            <div class="module-header-info" style="padding:16px 20px 8px;display:flex;justify-content:space-between;align-items:center;">
-                <h2 style="margin:0;font-size:17px;">Visor de Eventos Neurona</h2>
-                <button type="button" id="btnRefrescarNeurona" class="btn-secundario">
-                    <i class="bi bi-arrow-clockwise"></i> Actualizar
-                </button>
+            <div class="sv-section-header">
+                <div class="module-header-info">
+                    <h2>Visor de Eventos Neurona</h2>
+                    <p id="neuronaSyncTexto" style="font-size:12.5px;color:var(--sv-texto-mut);margin:2px 0 0;">Sin sincronizar</p>
+                </div>
+                <div class="module-header-acciones">
+                    <button type="button" id="btnRefrescarNeurona" class="btn-secundario">
+                        <i class="bi bi-arrow-clockwise"></i> Actualizar
+                    </button>
+                </div>
+            </div>
+            <div class="sv-neurona-filtros">
+                <input type="search" id="filtroNeuronaTexto" placeholder="Buscar por evento, origen, usuario o sucursal..." aria-label="Buscar eventos">
+                <select id="filtroNeuronaCategoria" aria-label="Filtrar por categoría">
+                    <option value="todos">Todas las categorías</option>
+                    <option value="Sucursales">Sucursales</option>
+                    <option value="Seguridad">Seguridad</option>
+                    <option value="Facturación">Facturación</option>
+                    <option value="Inventario">Inventario</option>
+                    <option value="Sistema">Sistema / Otros</option>
+                </select>
+                <span class="sv-neurona-conteo" id="neuronaConteo">0 eventos</span>
             </div>
             <div class="tabla-contenedor-responsiva">
                 <table class="tabla-moderna">
@@ -172,6 +192,43 @@
 
 </div>
 
+<!-- MODAL SUCURSAL (CREAR / EDITAR / CONFIGURAR) -->
+<div class="modal" id="modalSucursal" hidden>
+    <div class="modal-content" style="max-width:480px;" role="dialog" aria-modal="true" aria-labelledby="tituloModalSucursal">
+        <button type="button" class="close-modal" id="cerrarModalSucursal" aria-label="Cerrar">×</button>
+        <h2 id="tituloModalSucursal">Editar sucursal</h2>
+        <form id="formSucursal">
+            <label for="sucNombre">Nombre de la sucursal</label>
+            <input type="text" id="sucNombre" maxlength="80" required>
+
+            <label for="sucUbicacion">Ubicación / Dirección</label>
+            <input type="text" id="sucUbicacion" maxlength="150" placeholder="Ej. Estelí, frente al parque central">
+
+            <label for="sucEstado">Estado</label>
+            <select id="sucEstado">
+                <option value="1">Activa</option>
+                <option value="0">Inactiva</option>
+            </select>
+
+            <div class="sv-modal-seccion-titulo">Configuración y mejoras operativas</div>
+
+            <label for="sucTelefono">Teléfono / Contacto</label>
+            <input type="text" id="sucTelefono" maxlength="30" placeholder="Ej. 2713-0000 / 8888-0000">
+
+            <label for="sucHorario">Horario de atención</label>
+            <input type="text" id="sucHorario" maxlength="120" placeholder="Ej. Lun–Sáb 8:00 a.m. – 6:00 p.m.">
+
+            <label for="sucNotas">Notas operativas / mejoras</label>
+            <textarea id="sucNotas" rows="3" maxlength="300" placeholder="Observaciones internas, capacidad, referencias..."></textarea>
+
+            <div class="modal-buttons">
+                <button type="button" class="cancel-btn" id="cancelarSucursal">Cancelar</button>
+                <button type="submit" class="save-btn" id="guardarSucursalBtn">Guardar cambios</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- MODAL NUEVO USUARIO -->
 <div class="modal" id="modalNuevoUsuario" hidden>
     <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="tituloModalUsuario">
@@ -189,11 +246,11 @@
 
             <label for="userRol">Rol</label>
             <select id="userRol">
-                <option value="Vendedor">Cajero / Vendedor (Tienda)</option>
-                <option value="AdministradorTienda">Administrador de tienda</option>
-                <option value="Encargada">Encargada (Administración general)</option>
-                <option value="Duena">Dueña (Administración general)</option>
-                <option value="Administrador">Administrador (Legado)</option>
+                <option value="Vendedor">Cajero / Vendedor</option>
+                <option value="AdministradorTienda">Gerente de Sucursal</option>
+                <option value="Encargada">Coordinación General</option>
+                <option value="Duena">Dirección General</option>
+                <option value="Administrador">Administrador del Sistema (Legado)</option>
             </select>
 
             <div id="wrapUserSucursal">
@@ -212,9 +269,9 @@
 <script src="../js/core/neurona.js"></script>
 <script src="../js/core/auth.js"></script>
 <script src="../js/core/notificaciones.js"></script>
-<script src="../js/core/sidebar.js"></script>
+<script src="../js/core/sidebar.js?v=7"></script>
 <script src="../js/core/ui-estados.js"></script>
-<script src="../js/modules/configuracion.js?v=2"></script>
+<script src="../js/modules/configuracion.js?v=4"></script>
 
 </body>
 </html>

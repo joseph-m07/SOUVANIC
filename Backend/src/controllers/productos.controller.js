@@ -5,6 +5,7 @@ const { responderErrorInterno } = require("../utils/http-error");
 const { neurona } = require("../core/neurona");
 const { resolverSucursalPeticion } = require("../utils/sucursal.util");
 const { ajustarStockSucursal } = require("../utils/inventario-sucursal.util");
+const { esErrorConflictoUnico, insertarConCodigoAutomatico } = require("../utils/codigo-secuencial.util");
 
 function cantidadValida(valor, maxDecimales = 3) {
     if (!Number.isFinite(valor) || valor < 0) return false;
@@ -78,11 +79,12 @@ async function crearProducto(req, res) {
             ? 5
             : Number(stockMinimo);
 
+        const codigoManual = typeof codigo === "string" ? codigo.trim() : "";
+
         if (
-            typeof codigo !== "string" || !codigo.trim() ||
+            codigoManual.length > 20 ||
             typeof nombre !== "string" || !nombre.trim() ||
             typeof categoria !== "string" || !categoria.trim() ||
-            codigo.trim().length > 20 ||
             nombre.trim().length > 100 ||
             categoria.trim().length > 50 ||
             precio === undefined || stock === undefined ||
@@ -102,27 +104,39 @@ async function crearProducto(req, res) {
 
         const pool = await sql.connect(config);
 
-        await pool.request()
-            .input("codigo", sql.VarChar(20), codigo.trim())
-            .input("nombre", sql.VarChar(100), nombre.trim())
-            .input("categoria", sql.VarChar(50), categoria.trim())
-            .input("precio", sql.Decimal(10, 2), Number(precio))
-            .input("stock", sql.Decimal(12, 3), stockNumero)
-            .input("costo", sql.Decimal(12, 2), costoNumero)
-            .input("codigoBarras", sql.VarChar(60), codigoBarrasTexto || null)
-            .input("stockMinimo", sql.Int, stockMinimoNumero)
-            .input("descripcion", sql.NVarChar(255), descripcionTexto || null)
-            .query(`
-                INSERT INTO Productos
-                (CodigoProducto, Nombre, Categoria, Precio, Stock, Costo,
-                 CodigoBarras, Descripcion, Activo, StockMinimo)
-                VALUES
-                (@codigo, @nombre, @categoria, @precio, @stock, @costo,
-                 @codigoBarras, @descripcion, 1, @stockMinimo)
-            `);
+        const codigoFinal = await insertarConCodigoAutomatico(
+            pool,
+            {
+                tabla: "Productos",
+                columna: "CodigoProducto",
+                prefijo: "PRD",
+                longitud: 6,
+                codigoManual: codigoManual || null
+            },
+            async (tx, codigoGenerado) => {
+                await tx.request()
+                    .input("codigo", sql.VarChar(20), codigoGenerado)
+                    .input("nombre", sql.VarChar(100), nombre.trim())
+                    .input("categoria", sql.VarChar(50), categoria.trim())
+                    .input("precio", sql.Decimal(10, 2), Number(precio))
+                    .input("stock", sql.Decimal(12, 3), stockNumero)
+                    .input("costo", sql.Decimal(12, 2), costoNumero)
+                    .input("codigoBarras", sql.VarChar(60), codigoBarrasTexto || null)
+                    .input("stockMinimo", sql.Int, stockMinimoNumero)
+                    .input("descripcion", sql.NVarChar(255), descripcionTexto || null)
+                    .query(`
+                        INSERT INTO Productos
+                        (CodigoProducto, Nombre, Categoria, Precio, Stock, Costo,
+                         CodigoBarras, Descripcion, Activo, StockMinimo)
+                        VALUES
+                        (@codigo, @nombre, @categoria, @precio, @stock, @costo,
+                         @codigoBarras, @descripcion, 1, @stockMinimo)
+                    `);
+            }
+        );
 
         neurona.emitir("producto:creado", {
-            codigo: codigo.trim(),
+            codigo: codigoFinal,
             nombre: nombre.trim(),
             categoria: categoria.trim(),
             stock: stockNumero,
@@ -130,15 +144,16 @@ async function crearProducto(req, res) {
         }, { origen: "productos.controller", idUsuario: req.usuario?.id });
 
         res.status(201).json({
-            mensaje: "Producto registrado correctamente"
+            mensaje: "Producto registrado correctamente",
+            codigo: codigoFinal
         });
 
     } catch (error) {
         console.error("Error al registrar producto:", error);
 
-        if (error.number === 2627 || error.number === 2601) {
+        if (esErrorConflictoUnico(error)) {
             return res.status(409).json({
-                mensaje: "Ya existe un producto con ese código"
+                mensaje: "Ya existe un producto con ese código o código de barras"
             });
         }
 

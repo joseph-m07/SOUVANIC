@@ -672,9 +672,11 @@ productForm.addEventListener("submit", async function(event) {
     const costoTexto = costoInput ? costoInput.value.trim() : "";
     const codigoBarras = codigoBarrasInput ? codigoBarrasInput.value.trim() : "";
 
-    // Validar campos vacíos
+    const editando = editingRow !== null;
+
+    // Validar campos vacíos (en creación el código puede quedar vacío para autogenerarse en backend)
     if (
-        !codigo ||
+        (editando && !codigo) ||
         !nombre ||
         !categoria ||
         precioTexto === "" ||
@@ -742,8 +744,8 @@ productForm.addEventListener("submit", async function(event) {
         return;
     }
 
-    // Validar código repetido en el catálogo
-    const codigoDuplicado = productosCatalogo.some(producto => {
+    // Validar código repetido en el catálogo solo si el usuario ingresó uno manualmente
+    const codigoDuplicado = codigo && productosCatalogo.some(producto => {
 
         const codigoExistente = String(
             producto.CodigoProducto || ""
@@ -762,8 +764,6 @@ productForm.addEventListener("submit", async function(event) {
         );
         return;
     }
-
-    const editando = editingRow !== null;
 
     const ruta = editando
         ? `/productos/${encodeURIComponent(originalProductCode)}`

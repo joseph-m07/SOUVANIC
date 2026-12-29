@@ -456,6 +456,17 @@ async function asegurarEsquemaSqlite() {
         db.exec("ALTER TABLE MovimientosInventario ADD COLUMN IdVariante INTEGER NULL;");
     }
 
+    const colsSucursales = db.prepare("PRAGMA table_info(Sucursales)").all().map(c => c.name);
+    if (!colsSucursales.includes("Telefono")) {
+        db.exec("ALTER TABLE Sucursales ADD COLUMN Telefono TEXT NULL;");
+    }
+    if (!colsSucursales.includes("Horario")) {
+        db.exec("ALTER TABLE Sucursales ADD COLUMN Horario TEXT NULL;");
+    }
+    if (!colsSucursales.includes("Notas")) {
+        db.exec("ALTER TABLE Sucursales ADD COLUMN Notas TEXT NULL;");
+    }
+
     db.exec(`
         CREATE UNIQUE INDEX IF NOT EXISTS UX_Productos_CodigoBarras
             ON Productos (CodigoBarras)
@@ -927,10 +938,20 @@ async function asegurarEsquemaIntegral() {
                     IdSucursal INT IDENTITY(1, 1) NOT NULL CONSTRAINT PK_Sucursales PRIMARY KEY,
                     Nombre NVARCHAR(80) NOT NULL CONSTRAINT UQ_Sucursales_Nombre UNIQUE,
                     Ubicacion NVARCHAR(150) NULL,
+                    Telefono NVARCHAR(30) NULL,
+                    Horario NVARCHAR(120) NULL,
+                    Notas NVARCHAR(300) NULL,
                     Activa BIT NOT NULL CONSTRAINT DF_Sucursales_Activa DEFAULT (1),
                     FechaCreacion DATETIME2 NOT NULL CONSTRAINT DF_Sucursales_Fecha DEFAULT (SYSDATETIME())
                 );
             END
+
+            IF COL_LENGTH('dbo.Sucursales', 'Telefono') IS NULL
+                ALTER TABLE dbo.Sucursales ADD Telefono NVARCHAR(30) NULL;
+            IF COL_LENGTH('dbo.Sucursales', 'Horario') IS NULL
+                ALTER TABLE dbo.Sucursales ADD Horario NVARCHAR(120) NULL;
+            IF COL_LENGTH('dbo.Sucursales', 'Notas') IS NULL
+                ALTER TABLE dbo.Sucursales ADD Notas NVARCHAR(300) NULL;
 
             IF NOT EXISTS (SELECT 1 FROM dbo.Sucursales WHERE Nombre = 'Bellarte')
                 INSERT INTO dbo.Sucursales (Nombre, Ubicacion, Activa) VALUES ('Bellarte', NULL, 1);

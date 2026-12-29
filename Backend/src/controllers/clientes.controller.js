@@ -3,6 +3,7 @@
 const { sql, config } = require("../config/database");
 const { responderErrorInterno } = require("../utils/http-error");
 const { neurona } = require("../core/neurona");
+const { calcularSiguienteCodigo, insertarConCodigoAutomatico } = require("../utils/codigo-secuencial.util");
 
 function normalizarClasificacion(body = {}) {
     const tieneBanderas =
@@ -112,37 +113,13 @@ async function listarClientes(req, res) {
 }
 
 async function generarSiguienteIdCliente(pool) {
-    const resultado = await pool.request().query(`
-        SELECT IdCliente
-        FROM dbo.Clientes
-        WHERE IdCliente LIKE 'CLI-%'
-    `);
-
-    let maxNumero = 0;
-    const existentes = new Set();
-
-    for (const fila of resultado.recordset || []) {
-        const codigo = String(fila.IdCliente || "").trim();
-        if (!codigo) continue;
-        existentes.add(codigo.toUpperCase());
-
-        const match = /^CLI-(\d+)$/i.exec(codigo);
-        if (match) {
-            const num = Number.parseInt(match[1], 10);
-            if (Number.isFinite(num) && num > maxNumero) {
-                maxNumero = num;
-            }
-        }
-    }
-
-    let siguiente = maxNumero + 1;
-    let candidato = `CLI-${String(siguiente).padStart(4, "0")}`;
-    while (existentes.has(candidato) || candidato === "CONSUMIDOR-FINAL") {
-        siguiente += 1;
-        candidato = `CLI-${String(siguiente).padStart(4, "0")}`;
-    }
-
-    return candidato;
+    return calcularSiguienteCodigo(pool, {
+        tabla: "Clientes",
+        columna: "IdCliente",
+        prefijo: "CLI",
+        longitud: 6,
+        excluir: ["CONSUMIDOR-FINAL"]
+    });
 }
 
 async function crearCliente(req, res) {
@@ -210,31 +187,40 @@ async function crearCliente(req, res) {
 
         const pool = await sql.connect(config);
 
-        if (!idLimpio) {
-            idLimpio = await generarSiguienteIdCliente(pool);
-        }
-
-        await pool.request()
-            .input("id", sql.VarChar(29), idLimpio)
-            .input("nombre", sql.VarChar(100), nombreLimpio)
-            .input("telefono", sql.VarChar(20), telefonoLimpio || null)
-            .input("correo", sql.VarChar(100), emailLimpio || null)
-            .input("direccion", sql.VarChar(200), direccionLimpia || null)
-            .input("esCliente", sql.Bit, esCliente)
-            .input("esProveedor", sql.Bit, esProveedor)
-            .input("esEmpleado", sql.Bit, esEmpleado)
-            .input("latitud", sql.Decimal(9, 6), ubicacion.latitud)
-            .input("longitud", sql.Decimal(9, 6), ubicacion.longitud)
-            .input("zonaBarrio", sql.NVarChar(100), ubicacion.zonaBarrio)
-            .input("referenciaUbicacion", sql.NVarChar(255), ubicacion.referenciaUbicacion)
-            .query(`
-                INSERT INTO Clientes
-                    (IdCliente, Nombre, Telefono, Correo, Direccion, EsCliente, EsProveedor, EsEmpleado,
-                     Latitud, Longitud, ZonaBarrio, ReferenciaUbicacion)
-                VALUES
-                    (@id, @nombre, @telefono, @correo, @direccion, @esCliente, @esProveedor, @esEmpleado,
-                     @latitud, @longitud, @zonaBarrio, @referenciaUbicacion)
-            `);
+        idLimpio = await insertarConCodigoAutomatico(
+            pool,
+            {
+                tabla: "Clientes",
+                columna: "IdCliente",
+                prefijo: "CLI",
+                longitud: 6,
+                excluir: ["CONSUMIDOR-FINAL"],
+                codigoManual: idLimpio || null
+            },
+            async (tx, idGenerado) => {
+                await tx.request()
+                    .input("id", sql.VarChar(29), idGenerado)
+                    .input("nombre", sql.VarChar(100), nombreLimpio)
+                    .input("telefono", sql.VarChar(20), telefonoLimpio || null)
+                    .input("correo", sql.VarChar(100), emailLimpio || null)
+                    .input("direccion", sql.VarChar(200), direccionLimpia || null)
+                    .input("esCliente", sql.Bit, esCliente)
+                    .input("esProveedor", sql.Bit, esProveedor)
+                    .input("esEmpleado", sql.Bit, esEmpleado)
+                    .input("latitud", sql.Decimal(9, 6), ubicacion.latitud)
+                    .input("longitud", sql.Decimal(9, 6), ubicacion.longitud)
+                    .input("zonaBarrio", sql.NVarChar(100), ubicacion.zonaBarrio)
+                    .input("referenciaUbicacion", sql.NVarChar(255), ubicacion.referenciaUbicacion)
+                    .query(`
+                        INSERT INTO Clientes
+                            (IdCliente, Nombre, Telefono, Correo, Direccion, EsCliente, EsProveedor, EsEmpleado,
+                             Latitud, Longitud, ZonaBarrio, ReferenciaUbicacion)
+                        VALUES
+                            (@id, @nombre, @telefono, @correo, @direccion, @esCliente, @esProveedor, @esEmpleado,
+                             @latitud, @longitud, @zonaBarrio, @referenciaUbicacion)
+                    `);
+            }
+        );
 
         neurona.emitir("socio:creado", {
             idSocio: idLimpio,

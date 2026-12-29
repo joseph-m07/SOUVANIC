@@ -21,6 +21,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/souvanic-techmin.css?v=12">
     <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
 </head>
 
@@ -253,8 +254,8 @@
 
             <form id="productForm">
 
-                <label>Código</label>
-                <input type="text" id="codigo">
+                <label>Código <span class="etiqueta-opcional">(automático si se deja vacío)</span></label>
+                <input type="text" id="codigo" maxlength="20" placeholder="Automático al guardar (ej. PRD-000001)">
 
                 <label>Código de barras <span class="etiqueta-opcional">(opcional)</span></label>
                 <input
@@ -361,7 +362,7 @@
     <script src="../js/core/neurona.js"></script>
     <script src="../js/core/auth.js"></script>
     <script src="../js/core/notificaciones.js"></script>
-    <script src="../js/core/sidebar.js"></script>
+    <script src="../js/core/sidebar.js?v=7"></script>
     <script src="../js/core/ui-estados.js"></script>
     <script src="../js/utils/categorias.js"></script>
     <script src="../js/modules/productos.js"></script>
