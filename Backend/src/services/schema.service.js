@@ -1,7 +1,7 @@
 "use strict";
 
 const bcrypt = require("bcrypt");
-const { sql, config, isSqlite } = require("../config/database");
+const { sql, config, isSqlite, isPostgres } = require("../config/database");
 
 async function asegurarEsquemaSqlite() {
     const pool = await sql.connect(config);
@@ -499,6 +499,11 @@ async function asegurarEsquemaIntegral() {
     try {
         if (isSqlite) {
             await asegurarEsquemaSqlite();
+            return;
+        }
+        if (isPostgres) {
+            const pool = await sql.connect(config);
+            await pool.request().query("SELECT 1 AS Ok");
             return;
         }
 
