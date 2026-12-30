@@ -1139,6 +1139,243 @@ body.sv-tema-oscuro .voucher-80mm * {
   color: #000000 !important;
 }
 
+/* ==========================================================================
+   REDISEÑO MINIMALISTA DE FACTURA (MODAL E IMPRESIÓN A4)
+   ========================================================================== */
+#modalDetalleFactura .encabezado-comprobante {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--sv-borde);
+  text-align: left;
+}
+
+#modalDetalleFactura .encabezado-comprobante-marca {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+#modalDetalleFactura .encabezado-comprobante-info h1 {
+  margin: 0 0 2px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+#modalDetalleFactura .frase-institucional {
+  margin: 0;
+  padding: 0;
+  border: none !important;
+  background: transparent !important;
+  font-size: 12px;
+  color: var(--sv-texto-sec);
+}
+
+#modalDetalleFactura .encabezado-comprobante-doc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+#modalDetalleFactura .encabezado-comprobante-doc h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+#modalDetalleFactura .informacion-comprobante {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  border: 1px solid var(--sv-borde);
+  border-radius: 8px;
+}
+
+#modalDetalleFactura .informacion-comprobante p {
+  margin: 0;
+  padding: 0;
+  border: none !important;
+  background: transparent !important;
+  font-size: 12.5px;
+}
+
+#modalDetalleFactura .tabla-modal-factura .celda-dinero,
+#modalDetalleFactura .detalle-resumen-fila .celda-dinero {
+  white-space: nowrap !important;
+}
+
+#modalDetalleFactura .bloque-totales-impresion {
+  width: 100%;
+  max-width: 42%;
+  margin-left: auto;
+  margin-top: 14px;
+}
+
+#modalDetalleFactura .resumen-metodo-impresion {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 14px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--sv-texto-sec);
+}
+
+@media (max-width: 720px) {
+  #modalDetalleFactura .encabezado-comprobante {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  #modalDetalleFactura .encabezado-comprobante-doc {
+    align-items: flex-start;
+    text-align: left;
+  }
+  #modalDetalleFactura .informacion-comprobante {
+    grid-template-columns: 1fr;
+  }
+  #modalDetalleFactura .bloque-totales-impresion {
+    max-width: 100%;
+  }
+}
+
+@media print {
+  @page factura {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  #modalDetalleFactura:not([hidden]) {
+    color: #0f172a !important;
+    background: #ffffff !important;
+    font-size: 12px !important;
+  }
+
+  #modalDetalleFactura .encabezado-comprobante {
+    border-bottom: 1.5px solid #0f172a !important;
+    padding-bottom: 10px !important;
+    margin-bottom: 12px !important;
+    text-align: left !important;
+  }
+
+  #modalDetalleFactura .encabezado-comprobante .logo-factura {
+    width: 48px !important;
+    height: 48px !important;
+    object-fit: contain;
+  }
+
+  #modalDetalleFactura .encabezado-comprobante-info h1 {
+    color: #0f172a !important;
+    font-size: 17px !important;
+  }
+
+  #modalDetalleFactura .frase-institucional,
+  #modalDetalleFactura .encabezado-comprobante-doc span {
+    border: none !important;
+    background: transparent !important;
+    color: #475569 !important;
+  }
+
+  #modalDetalleFactura .encabezado-comprobante-doc .status {
+    border: 1px solid #cbd5e1 !important;
+    padding: 2px 8px !important;
+    font-size: 10.5px !important;
+  }
+
+  #modalDetalleFactura .informacion-comprobante {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    border: none !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+    border-radius: 0 !important;
+    padding: 6px 0 10px !important;
+    margin-bottom: 12px !important;
+  }
+
+  #modalDetalleFactura .tabla-modal-factura {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  #modalDetalleFactura .tabla-modal-factura th,
+  #modalDetalleFactura .tabla-modal-factura td {
+    border: none !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+    padding: 7px 6px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  #modalDetalleFactura .tabla-modal-factura th {
+    border-bottom: 1.5px solid #cbd5e1 !important;
+    font-size: 10.5px !important;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #475569 !important;
+  }
+
+  #modalDetalleFactura .tabla-modal-factura td:nth-child(n+4),
+  #modalDetalleFactura .tabla-modal-factura th:nth-child(n+4),
+  #modalDetalleFactura .celda-dinero {
+    white-space: nowrap !important;
+  }
+
+  #modalDetalleFactura .bloque-totales-impresion {
+    width: 42% !important;
+    max-width: 42% !important;
+    margin-left: auto !important;
+    margin-top: 12px !important;
+    break-inside: avoid;
+  }
+
+  #modalDetalleFactura .detalle-resumen-fila.saldo-cero {
+    display: none !important;
+  }
+
+  #modalDetalleFactura .detalle-resumen-fila.total {
+    border-top: 1.5px solid #0f172a !important;
+    padding-top: 6px !important;
+    margin-top: 4px !important;
+    font-size: 14px !important;
+  }
+
+  #modalDetalleFactura .resumen-metodo-impresion {
+    font-size: 10.5px !important;
+    color: #475569 !important;
+  }
+
+  #modalDetalleFactura .resumen-metodo-impresion .solo-pantalla-meta {
+    display: none !important;
+  }
+
+  /* Ocultar tabla de pagos registrados en impresión cuando solo hay 1 pago */
+  #modalDetalleFactura .bloque-pagos-detalle:has(#pagosDetalleFactura > tr:only-child) {
+    display: none !important;
+  }
+
+  #modalDetalleFactura .bloque-anulacion {
+    display: none !important;
+  }
+
+  #modalDetalleFactura .comprobante-leyenda {
+    margin-top: 22px !important;
+    padding-top: 8px !important;
+    border-top: 1px solid #e2e8f0 !important;
+    text-align: center !important;
+    font-size: 10.5px !important;
+    color: #64748b !important;
+  }
+}
+
 .btn-primario,
 .save-btn {
   background-color: var(--sv-azul) !important;

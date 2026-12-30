@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 
 <head>
@@ -20,7 +20,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="../css/style.css">
-    <link rel="stylesheet" href="../css/souvanic-techmin.css?v=12">
+    <link rel="stylesheet" href="../css/souvanic-techmin.css?v=13">
     <link rel="stylesheet" href="../assets/vendor/bootstrap-icons/bootstrap-icons.min.css">
 </head>
 
@@ -249,32 +249,30 @@
         <!-- ENCABEZADO DEL COMPROBANTE -->
         <div class="encabezado-comprobante">
 
-            <img
-                src="../assets/Logo.png"
-                alt="Logotipo Nicaragua Souvenir"
-                class="logo-factura"
-            >
+            <div class="encabezado-comprobante-marca">
+                <img
+                    src="../assets/Logo.png"
+                    alt="Logotipo Nicaragua Souvenir"
+                    class="logo-factura"
+                >
 
-            <div class="encabezado-comprobante-info">
-                <h1>Nicaragua Souvenir</h1>
-                <p class="frase-institucional">
-                    Artesanía y souvenirs de Nicaragua.
-                </p>
+                <div class="encabezado-comprobante-info">
+                    <h1>NICARAGUA SOUVENIR</h1>
+                    <p class="frase-institucional">
+                        Artesanía y souvenirs de Nicaragua.
+                    </p>
+                </div>
             </div>
 
             <div class="encabezado-comprobante-doc">
-                <span>Comprobante de venta</span>
+                <h3 id="numeroFacturaDetalle"></h3>
+                <span id="estadoDetalleFactura" class="status"></span>
             </div>
 
         </div>
 
 
         <!-- INFORMACIÓN -->
-        <div class="detalle-factura-titulo">
-            <h3 id="numeroFacturaDetalle"></h3>
-            <span id="estadoDetalleFactura" class="status"></span>
-        </div>
-
         <div class="informacion-comprobante">
 
             <p>
@@ -288,23 +286,8 @@
             </p>
 
             <p>
-                <strong>Responsable:</strong>
+                <strong>Atendió / Responsable:</strong>
                 <span id="responsableDetalleFactura"></span>
-            </p>
-
-            <p>
-                <strong>Método de pago:</strong>
-                <span id="metodoDetalleFactura"></span>
-            </p>
-
-            <p>
-                <strong>Pagado:</strong>
-                C$ <span id="pagadoDetalleFactura">0.00</span>
-            </p>
-
-            <p>
-                <strong>Saldo:</strong>
-                C$ <span id="saldoDetalleFactura">0.00</span>
             </p>
 
         </div>
@@ -336,31 +319,40 @@
 
 
         <!-- TOTALES -->
-        <div class="detalle-resumen-totales" id="resumenTotalesDetalle"></div>
+        <div class="bloque-totales-impresion">
+            <div class="detalle-resumen-totales" id="resumenTotalesDetalle"></div>
+            <div class="resumen-metodo-impresion">
+                <span>Método: <strong id="metodoDetalleFactura">-</strong></span>
+                <span class="solo-pantalla-meta">Pagado: C$ <strong id="pagadoDetalleFactura">0.00</strong></span>
+                <span class="solo-pantalla-meta">Saldo: C$ <strong id="saldoDetalleFactura">0.00</strong></span>
+            </div>
+        </div>
 
 
         <!-- PAGOS -->
-        <h4 class="detalle-subtitulo">Pagos registrados</h4>
+        <div class="bloque-pagos-detalle">
+            <h4 class="detalle-subtitulo">Pagos registrados</h4>
 
-        <div class="tabla-contenedor-responsiva">
-            <table class="tabla-modal-factura tabla-pagos-detalle">
-                <thead>
-                    <tr>
-                        <th>Método</th>
-                        <th>Monto</th>
-                        <th>Banco / Referencia</th>
-                        <th>Estado</th>
-                        <th>Fecha</th>
-                    </tr>
-                </thead>
+            <div class="tabla-contenedor-responsiva">
+                <table class="tabla-modal-factura tabla-pagos-detalle">
+                    <thead>
+                        <tr>
+                            <th>Método</th>
+                            <th>Monto</th>
+                            <th>Banco / Referencia</th>
+                            <th>Estado</th>
+                            <th>Fecha</th>
+                        </tr>
+                    </thead>
 
-                <tbody id="pagosDetalleFactura">
-                </tbody>
-            </table>
+                    <tbody id="pagosDetalleFactura">
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <p class="comprobante-leyenda">
-            Registrado en SOUVANIC · Sistema de facturación
+            SOUVANIC · Comprobante de venta
         </p>
 
 
