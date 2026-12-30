@@ -14,8 +14,6 @@
  *  - Aislamiento de errores por sinapsis (un listener fallido nunca aborta el flujo principal)
  *  - Soporte para comodines por dominio (ej. "factura:*") y "*" global
  *  - Historial circular en memoria para observabilidad y diagnóstico
- *    (Nota: en despliegues serverless efímeros este historial es volátil por instancia;
- *     usar servidor Node.js persistente para conservar la trazabilidad continua)
  *  - Métricas de emisión y estado de salud del núcleo
  */
 

@@ -136,12 +136,3 @@ test("codigo-secuencial: genera PRD-000001 / CLI-000001 y salta registros existe
     assert.equal(esErrorConflictoUnico({ message: "UNIQUE constraint failed: Productos.CodigoProducto" }), true);
     assert.equal(esErrorConflictoUnico({ number: 2627, message: "Violation of PRIMARY KEY" }), true);
 });
-
-test("database/server: mantiene modo sqlite local y exporta app Express", () => {
-    const db = require("../config/database");
-    assert.equal(typeof db.isSqlite, "boolean");
-    assert.equal(typeof db.isPostgres, "boolean");
-    const srv = require("../server");
-    assert.equal(typeof srv.app, "function");
-    assert.equal(typeof srv.iniciarServidor, "function");
-});

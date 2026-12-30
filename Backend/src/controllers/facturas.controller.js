@@ -1,6 +1,6 @@
 "use strict";
 
-const { sql, config, isSqlite, isPostgres } = require("../config/database");
+const { sql, config, isSqlite } = require("../config/database");
 const { responderErrorInterno } = require("../utils/http-error");
 const { neurona } = require("../core/neurona");
 const { redondearMoneda, errorHttp, validarPagoManual } = require("../services/pagos.service");
@@ -591,12 +591,6 @@ async function listarFacturas(req, res) {
                     FROM Pagos p
                     WHERE p.IdFactura = f.IdFactura
                       AND p.Estado <> 'Anulado'
-                ), '') AS MetodosPago` : isPostgres ? `
-                COALESCE((
-                    SELECT STRING_AGG(DISTINCT p.Metodo, ',')
-                    FROM Pagos p
-                    WHERE p.IdFactura = f.IdFactura
-                      AND p.Estado <> 'Anulado'
                 ), '') AS MetodosPago` : `
                 ISNULL(STUFF((
                     SELECT DISTINCT ', ' + p.Metodo
@@ -886,7 +880,7 @@ async function anularFactura(req, res) {
                 const stock = await new sql.Request(transaccion)
                     .input("codigo", sql.VarChar(29), item.CodigoProducto)
                     .input("cantidad", sql.Decimal(12, 3), item.Cantidad)
-                    .query((isSqlite || isPostgres) ? `
+                    .query(isSqlite ? `
                         UPDATE Productos SET Stock = Stock + @cantidad WHERE CodigoProducto = @codigo
                         RETURNING (Stock - @cantidad) AS StockAnterior, Stock AS StockNuevo
                     ` : `
@@ -1140,7 +1134,7 @@ async function actualizarFactura(req, res) {
             const rest = await new sql.Request(transaccion)
                 .input("codigo", sql.VarChar(29), itemAnt.CodigoProducto)
                 .input("cantidad", sql.Int, itemAnt.Cantidad)
-                .query((isSqlite || isPostgres) ? `
+                .query(isSqlite ? `
                     UPDATE Productos
                     SET Stock = Stock + @cantidad
                     WHERE CodigoProducto = @codigo
@@ -1277,7 +1271,7 @@ async function actualizarFactura(req, res) {
             const stock = await new sql.Request(transaccion)
                 .input("codigo", sql.VarChar(29), item.codigo)
                 .input("cantidad", sql.Decimal(12, 3), item.cantidad)
-                .query((isSqlite || isPostgres) ? `
+                .query(isSqlite ? `
                     UPDATE Productos
                     SET Stock = Stock - @cantidad
                     WHERE CodigoProducto = @codigo AND Activo = 1 AND Stock >= @cantidad

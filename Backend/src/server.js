@@ -36,22 +36,8 @@ const FRONTEND_DIR = path.resolve(__dirname, "../../frontend");
 
 const origenesPermitidos = (process.env.CORS_ORIGIN || "")
     .split(",")
-    .map(o => o.trim().replace(/\/+$/, ""))
+    .map(o => o.trim())
     .filter(Boolean);
-
-function origenAutorizadoCors(origin) {
-    if (!origin) return true;
-    const limpio = String(origin).trim().replace(/\/+$/, "");
-    if (origenesPermitidos.includes("*")) return true;
-    if (origenesPermitidos.includes(limpio)) return true;
-    for (const patron of origenesPermitidos) {
-        if (patron.includes("*")) {
-            const regex = new RegExp(`^${patron.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]+")}$`, "i");
-            if (regex.test(limpio)) return true;
-        }
-    }
-    return false;
-}
 
 app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -73,7 +59,7 @@ app.use(cors((req, cb) => {
     if (!origin || esMismoHost) {
         return cb(null, { origin: true });
     }
-    if (origenAutorizadoCors(origin)) {
+    if (origenesPermitidos.includes("*") || origenesPermitidos.includes(origin)) {
         return cb(null, { origin: true });
     }
     if (origenesPermitidos.length === 0 && process.env.NODE_ENV !== "production") {
@@ -144,9 +130,5 @@ async function iniciarServidor() {
     });
 }
 
-if (require.main === module) {
-    iniciarServidor();
-}
-
-module.exports = { app, iniciarServidor };
+iniciarServidor();
 
