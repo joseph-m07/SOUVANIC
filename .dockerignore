@@ -1,0 +1,12 @@
+.git
+.gitignore
+node_modules
+**/node_modules
+Backend/.env
+Backend/.env.*
+.env
+.env.*
+Backend/data/*.db
+Backend/data/*.db-wal
+Backend/data/*.db-shm
+*.log
